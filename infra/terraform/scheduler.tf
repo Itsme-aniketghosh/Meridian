@@ -1,4 +1,4 @@
-# Daily: start the refresh job (deploy.toml [schedule]). Paused until the job's real image is in.
+# Daily: start the refresh job (deploy.toml [schedule]). On since Nov 27; [schedule] paused = true pauses it.
 resource "google_cloud_scheduler_job" "refresh" {
   name             = "${local.refresh.name}-daily"
   region           = local.region

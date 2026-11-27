@@ -95,7 +95,7 @@ db_password_secret = "MERIDIAN_AIRFLOW_DB_PASSWORD"
 [schedule]   # Cloud Scheduler starts jobs.refresh
 cron = "0 3 * * *"   # daily, 03:00
 time_zone = "Etc/UTC"
-paused = true        # until S4's image is in; then false
+paused = false       # on since Nov 27: integration passed (T1-T5, Nov 26-27). true pauses it again
 
 [service_accounts]   # ids, before @<project>.iam.gserviceaccount.com
 ci = "meridian-ci"                 # phase 2: model.yml's registry push

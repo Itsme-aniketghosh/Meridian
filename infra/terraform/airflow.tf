@@ -4,7 +4,8 @@
 # - No public IP. Outbound (git, Jira, GitLab) goes through Cloud NAT; inbound is SSH from Google's IAP range only,
 #   so the UI is a tunnel to the VM's localhost:8080 (README.md, "Airflow").
 # - On only in a daily window (an instance schedule), so it costs ~4 h of compute a day. The data disk keeps the
-#   clone, the caches and published/ between windows, with a daily snapshot.
+#   clone, the caches and published/ between windows, with a daily snapshot. Compute Engine's own service agent
+#   starts and stops it, with a project role that holds only those two permissions.
 # - Its account writes only [airflow] publish_prefix in the block bucket (never latest.json, the job's pointer) and
 #   reads only its own two secrets. People on var.airflow_users get this VM, not the project.
 
@@ -163,6 +164,28 @@ resource "google_compute_disk_resource_policy_attachment" "airflow_snapshots" {
   zone = local.airflow.zone
 }
 
+# The instance schedule starts and stops the VM as Compute Engine's own service agent. Google checks the agent's start
+# and stop when it makes a VM with a schedule attached, so the grant is on the project and the VM waits for it (a grant
+# on the VM could only come after the VM). The role holds those two permissions, nothing else
+resource "google_project_iam_custom_role" "airflow_window" {
+  role_id     = replace("${local.airflow.name}-window", "-", "_")
+  title       = "${local.airflow.name} window"
+  description = "Start and stop VMs: the instance schedule of deploy.toml [airflow] (airflow.tf)"
+  permissions = ["compute.instances.start", "compute.instances.stop"]
+
+  depends_on = [google_project_service.api]
+}
+
+resource "google_project_iam_member" "airflow_window" {
+  project = local.project
+  role    = google_project_iam_custom_role.airflow_window.name
+  member  = "serviceAccount:service-${local.project_number}@compute-system.iam.gserviceaccount.com"
+
+  # Google makes the agent when the Compute Engine API goes on, and a grant takes minutes to apply, so a fresh
+  # project's first apply can stop here or at the VM once; a second apply goes through (README.md, A fresh project)
+  depends_on = [google_project_service.api]
+}
+
 resource "google_compute_instance" "airflow" {
   name                      = local.airflow.name
   zone                      = local.airflow.zone
@@ -211,15 +234,12 @@ resource "google_compute_instance" "airflow" {
     })
   }
 
-  depends_on = [google_compute_router_nat.airflow, google_secret_manager_secret_iam_member.airflow]
-}
-
-# The instance schedule starts and stops the VM as Compute Engine's own service agent, on this VM only
-resource "google_compute_instance_iam_member" "airflow_window" {
-  zone          = local.airflow.zone
-  instance_name = google_compute_instance.airflow.name
-  role          = "roles/compute.instanceAdmin.v1"
-  member        = "serviceAccount:service-${local.project_number}@compute-system.iam.gserviceaccount.com"
+  # the schedule's start and stop are granted before the VM is made with the schedule attached
+  depends_on = [
+    google_compute_router_nat.airflow,
+    google_secret_manager_secret_iam_member.airflow,
+    google_project_iam_member.airflow_window,
+  ]
 }
 
 # ---------- people: this VM only ----------
