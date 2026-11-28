@@ -277,11 +277,10 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 
 ## 9. Cost
 
-- **The bar,** written before the run: under $5 for the phase, budget alerts at 50, 90 and 100% of $25 ([PLAN §6](../PLAN.md), `deploy.toml [budget]`).
+- **The bar:** under $10 for the phase (it was $5 when the plan was written; raised on Nov 28 for the Airflow VM and the expo's warm instances), budget alerts at 50, 90 and 100% of $25 ([PLAN §6](../PLAN.md), `deploy.toml [budget]`).
 - **Idle costs $0:** the service bills only while a request runs, so the instance the uptime check keeps warm costs nothing; the buckets keep no soft-deleted copies; alerts, uptime check, dashboard, SLOs and log-based metrics are free at our volume ([`infra/terraform/README.md`](../../infra/terraform/README.md)).
 - **Measured runs:** the integration runs about $0.13 (RUN-LOG §15); the refresh job about 1 cent a run at 8 GiB (`deploy.toml [jobs.refresh]`).
-- **The Airflow VM** is the one thing billed while idle: about $12 a month running about 4.25 h a day, **~$5 for the rest of the phase**. It was added after the $5 bar was set and approved on Nov 25 (README "Cost").
-- **Two bars in the sources.** PLAN §6, `deploy.toml [budget] phase_target_usd` and the packets' ground rules say under $5; the expo runbook ([`EXPO.md`](../EXPO.md), on #186, open) says "the phase budget is about $10" and keeps the expo's warm instances "inside the $10 bar". No merged source moves the bar to $10. TODO(S1 infra): decide which bar the report states; if it's $10, change PLAN §6 and `deploy.toml` in the same PR and say when and why.
+- **The Airflow VM** is the one thing billed while idle: about $12 a month running about 4.25 h a day, **~$5 for the rest of the phase**. It was added after the first $5 bar was set and approved on Nov 25 (README "Cost").
 - TODO(S1 infra): the actual spend for Nov 17 – Dec 7 from the billing page (before credits), whether any budget alert fired, and whether the Airflow VM was applied and is running. Until then the cost bar is **not yet judged**.
 
 ## 10. Pass bars ([PLAN §6](../PLAN.md)), written before the run
@@ -297,7 +296,7 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 | Drift | a planted shift crosses the threshold, a clean week doesn't | `test_drift.py`: a planted shift flags, a clean sample doesn't; `--simulate` gives PSI ≥ 3 on `la`, `nf`, `nd`, `ld` | **Met** |
 | Retrain | drift → retrain → "not better" keeps the old model; a better model gets deployed | "Not better, kept": T2. Refit to the gate: T1. A better model: none exists to deploy (§12) | **Half met.** The "better model deployed" half is open (§3.5) |
 | Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | All built and tested against a local Slack stand-in; none captured live yet | **Pending.** TODO(S7 notifications): the four screenshots into `figures/` |
-| Cost | under $5; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; spend not yet read | **Pending.** TODO(S1 infra), §9 |
+| Cost | under $10; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; spend not yet read | **Pending.** TODO(S1 infra), §9 |
 | Refresh speed | new block to monitoring report ≤ 10 min | 7 m 57 s warm with new commits (T1) | **Met** (warm; a cold first run is 1 h 6 min, once) |
 | Retrain speed | drift found to a new champion in the registry ≤ 15 min | refit and gate 101 s (T1); `model.yml` 2 m 26 s (T5); never measured end to end | **Open.** TODO(S4 refresh): state it as two halves or measure one |
 | Deploy speed | build ≤ 3 min cached; serving ≤ 15 min after `model.yml` | 3 s cached build locally (#182) | **Pending the live session.** TODO(S3 deploy) |

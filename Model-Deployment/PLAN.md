@@ -118,7 +118,7 @@ When drift or decay crosses its threshold, the job runs `model.refresh`: roll th
 | Drift | A planted shift crosses the threshold, a clean week doesn't | `monitor` tests |
 | Retrain | Drift → retrain → "not better" keeps the old model; a better model gets deployed | a run of each |
 | Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | screenshots |
-| Cost | Under $5 for the phase; budget alerts at 50, 90 and 100% of $25 | the billing page |
+| Cost | Under $10 for the phase (was $5; raised Nov 28 for the Airflow VM and the expo's warm instances); budget alerts at 50, 90 and 100% of $25 | the billing page |
 | Refresh speed | The daily job, new block to monitoring report, in ≤ 10 min (phase 1's full update: 480 s with the SZZ cache) | job logs |
 | Retrain speed | Drift found to a new champion in the registry ≤ 15 min (refit); the full search only weekly | job logs |
 | Deploy speed | Image build ≤ 3 min with cached layers; new champion serving ≤ 15 min after `model.yml` | `deploy.yml` timestamps |

@@ -306,7 +306,7 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
   - the service is billed only while a request runs (`cpu_idle`), so the instance the uptime check keeps warm costs nothing;
   - the buckets and the image repo start empty, and keep no soft-deleted copies;
   - a secret with no value isn't billed.
-- **The bar** is under $5 for the phase (PLAN §6).
+- **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
 - **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, about $6 by Dec 8**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
 - **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
 - **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
