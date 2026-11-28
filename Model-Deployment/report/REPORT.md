@@ -2,7 +2,7 @@
 
 Phase 1 built the data and phase 2 the defect-risk model and the product around it, all local or in GitHub Actions, with one cloud piece: the model registry. Phase 3 puts the model on Google Cloud behind an endpoint, deploys it with no hands, watches its data and its service, and retrains when the data moves. Sections follow the course's deployment guideline, in the order of [PLAN §13](../PLAN.md). Every number cites the file or PR it comes from.
 
-**Status of this draft (Nov 28).** The plumbing is built, merged and checked on Cloud Run. The live session that runs the canary and the planted broken image on main's workflow has **not run yet**; every result that depends on it is marked *pending* and has a TODO. It must run before the code freeze on Dec 2.
+**Status of this draft (Nov 28).** The plumbing is built, merged and checked on Cloud Run. The live session that runs the canary and the planted broken image on main's workflow **ran on Nov 28 and passed** ([`reports/live_session/RUN-LOG.md`](../reports/live_session/RUN-LOG.md)). What still waits on it is only its Slack screenshots.
 
 ## 1. Overview
 
@@ -25,7 +25,7 @@ The phase 2 champion, a random forest (val 2023 PR-AUC 0.4067; version `85b4684�
 | Thresholds | The rules first written false-alarmed on 7 of 12, 11 of 12 and 2 of 4 val windows; the signed rules fire on 0 of 12 val months and 0 of 2 val half-years | `monitor/RESULTS.md` §4–7, #146, #176 |
 | Integration on Cloud Run | T1–T5 pass: drift → refit → gate in **7 m 57 s**; "not better, kept" (gate exit 3); a real failure goes red and alerts; nothing new in 47 s; `deploy.yml` starts 3 s after `model.yml` | `refresh/RUN-LOG.md` §15, #179 |
 | Broken image | A planted scorer bug (risk 0.48709 vs 0.49469) failed the smoke test on the runner; nothing was pushed (PR dry run, Nov 25) | #158, Actions run 45541785353 |
-| Canary and planted image on main | **Pending the live session** (built and tested: 229 tests) | #181, #183 |
+| Canary and planted image on main | Live, Nov 28: `wrong-risk` stopped at the revision's smoke test with **0% traffic**; `slow` failed the canary on p95 (**2,660 ms** > 2 s) and **rolled back in 5 s**; a normal run passed the canary (p95 231 ms, 0 errors over 360 calls) and moved to 100%. `/health` answered the champion on 82 of 82 samples | [`reports/live_session/RUN-LOG.md`](../reports/live_session/RUN-LOG.md), #181, #183 |
 | Refresh speed | Warm run with new commits **7 m 57 s** on Cloud Run (bar 10 min); a cold first run 1 h 6 min 21 s | `refresh/RUN-LOG.md` §12, §15 |
 | Cost | Integration runs about **$0.13**; alerts, dashboard, SLOs, uptime check $0; budget of $25 with alerts at 50, 90, 100% | `refresh/RUN-LOG.md` §15, `infra/terraform/README.md` |
 
@@ -138,7 +138,7 @@ pull the last block → restore the cache → anything new? → collect, history
 
 | Message | Sent by | Live status |
 |---|---|---|
-| New model deployed · deploy stopped · rolled back · rollback failed · canary failed | `deploy.yml` → `notify.py` → `alert.py` (#168, #181) | Tested against the local Slack stand-in. TODO(S3 deploy): first real messages and screenshots from the live session |
+| New model deployed · deploy stopped · rolled back · rollback failed · canary failed | `deploy.yml` → `notify.py` → `alert.py` (#168, #181) | Sent for real in the live session (Nov 28): deploy stopped, canary failed and rolled back, deployed. TODO(S7 notifications): the screenshots into `figures/` |
 | Retrain triggered: not better, kept / refit passed gate / promoted | the refresh job (#174) | In T1–T3 **logged, not posted** (RUN-LOG §15). `MERIDIAN_SLACK_WEBHOOK` attached Nov 27, and the job's image carries the one-voice and retry fixes since Nov 28 (#180, RUN-LOG §16). With the switch off, the job posts only on a failure, so no message yet. TODO(S4 refresh): one real message, from a by-hand run with the switch on |
 | Drift found: retrain due | Cloud Monitoring's log-based alert on the job's D5 line (#160) | `#meridian-alerts` connected Nov 24 (#171). TODO(S6 monitoring): screenshot of a drift alert in Slack |
 | 5xx, p95, `/health`, job failed | Cloud Monitoring (#160) | Same channel. TODO(S6 monitoring): one fired alert, screenshot |
@@ -271,7 +271,7 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 | Push scoring | 1.88 s (replays Spark's history) | 21 ms (precomputed `history.pkl`) | p95 ≤ 2 s | #140, #148 |
 | Retrain | full Optuna search 27.7 min | refit with the committed parameters: 101 s to the gate (T1) | ≤ 15 min to a new champion | RUN-LOG §15 |
 | Image build | every new champion reinstalled all packages (build ARGs before `pip install`) | locally 67 s cold, **3 s** after a `serve/` change | ≤ 3 min cached | #182 |
-| Deploy | | TODO(S3 deploy): warm-cache build time and "serving after `model.yml`" on main, from the live session's summary | ≤ 15 min | #182 |
+| Deploy | | by hand on main: image built in **18–28 s** on Actions with 12 steps cached (62 s with none); click to 100% traffic, service checked, **5 m 59 s** (3 min of it the canary). "Serving after `model.yml`" comes only with a new champion | ≤ 15 min | #182, [`reports/live_session/RUN-LOG.md`](../reports/live_session/RUN-LOG.md) |
 | Agents' fallback rate | read by a person | checked on every refresh, posted on a flag | | #177 |
 | Auditor and walk-v1 | 0 live matches | TODO(S1 infra, C4): replay matches and an Elo for every policy | an Elo on day 1 | PLAN §15 |
 
@@ -291,15 +291,15 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 | Endpoint correct | `/score` = `p9.py` for 20 val commits, to 1e-9 | max difference 0.0; by SHA 1.1e-16 (#148). Every deploy re-checks one SHA to 1e-9 against the model pipeline | **Met** |
 | No names | none in any response or log line over 1,000 scored commits | 0 hits (`serve_no_names.json`, #159) | **Met** |
 | Latency | p95 ≤ 2 s warm, cold start ≤ 15 s | p95 0.333 s; cold 10.0 s and 14.4 s (§7) | **Met** (cold start with 0.6 s margin) |
-| Deploy | a new champion serving within 15 min of `model.yml` on main, no hands | `deploy.yml` starts 3 s after `model.yml` (T5); no new champion has been deployed by the trigger yet | **Pending the live session.** TODO(S3 deploy): a by-hand run's build and serve times; the `workflow_run` timing comes only with a new champion |
-| Rollback | a planted broken image never takes traffic; the old revision keeps serving | On a PR (dry run, Nov 25): the smoke test stopped it on the runner, nothing pushed (run 45541785353). On main: built, not run | **Partly met; pending the live session.** TODO(S3 deploy): `plant = wrong-risk` and `plant = slow` on main, before Dec 2 |
+| Deploy | a new champion serving within 15 min of `model.yml` on main, no hands | `deploy.yml` starts 3 s after `model.yml` (T5). A by-hand run on main serves 100% in 5 m 59 s, canary included (live session, Nov 28). No new champion has been deployed by the trigger: none exists (§12) | **Met in two halves**: the trigger (3 s) and a deploy (6 min) measured apart; together well under 15 min |
+| Rollback | a planted broken image never takes traffic; the old revision keeps serving | On a PR (dry run, Nov 25): the smoke test stopped it on the runner, nothing pushed (run 45541785353). On main, live (Nov 28): `wrong-risk` stopped at the revision's smoke test with 0% traffic (run 46192113243); `slow` failed the canary and rolled back in 5 s (run 46192460510). The champion answered every `/health` sample | **Met** |
 | Drift | a planted shift crosses the threshold, a clean week doesn't | `test_drift.py`: a planted shift flags, a clean sample doesn't; `--simulate` gives PSI ≥ 3 on `la`, `nf`, `nd`, `ld` | **Met** |
 | Retrain | drift → retrain → "not better" keeps the old model; a better model gets deployed | "Not better, kept": T2. Refit to the gate: T1. A better model: none exists to deploy (§12) | **Half met.** The "better model deployed" half is open (§3.5) |
 | Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | All built and tested against a local Slack stand-in; none captured live yet | **Pending.** TODO(S7 notifications): the four screenshots into `figures/` |
 | Cost | under $10; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; spend not yet read | **Pending.** TODO(S1 infra), §9 |
 | Refresh speed | new block to monitoring report ≤ 10 min | 7 m 57 s warm with new commits (T1) | **Met** (warm; a cold first run is 1 h 6 min, once) |
 | Retrain speed | drift found to a new champion in the registry ≤ 15 min | Two halves, each measured: drift found to the gate's verdict in the job, 101 s (T1); `model.yml` on main to the registry, 2 m 26 s (T5). Together about 4 min of machine time. Between them a person starts `model.yml` (decided Nov 27, §3.5), so it's never one timed run | **Met in two halves**, with the hand-off between them not timed |
-| Deploy speed | build ≤ 3 min cached; serving ≤ 15 min after `model.yml` | 3 s cached build locally (#182) | **Pending the live session.** TODO(S3 deploy) |
+| Deploy speed | build ≤ 3 min cached; serving ≤ 15 min after `model.yml` | build 18–28 s cached on Actions (#182); by hand, click to serving 5 m 59 s; after `model.yml`, see Deploy above | **Met** (build); serving after `model.yml` met in two halves |
 | Loops turning | replay matches give every policy and walk-v1 an Elo on day 1; the fallback report runs on every refresh | fallback report: built and in the job (#177). Replay matches: no evidence yet | **Half met.** TODO(S1 infra, C4) |
 
 ## 11. What broke and how it was fixed
@@ -371,7 +371,7 @@ The expo asks for working systems, not slides ([PLAN §16](../PLAN.md)). The run
 - **The system, live:** the dashboard's SLO and cost panel, the last deploy's summary with its canary and rollback, Slack, and the drift story (`prior_bug_fixes`, PSI 0.33 → retrain → the gate keeps the old model).
 - **What broke, and how we fixed it:** a board on Home, from §11.
 
-Still to do before the expo, per the runbook: `meridian-views` in Terraform and deployed (S1 infra, S3 deploy, S9 views), CORS (§12), one warm instance of each service from the evening of Dec 7, the live session (§10), the video and two rehearsals. TODO(S11 website): once #186 merges, confirm the website URL and add a screenshot of Home to `figures/`.
+Still to do before the expo, per the runbook: `meridian-views` in Terraform and deployed (S1 infra, S3 deploy, S9 views), CORS (§12), one warm instance of each service from the evening of Dec 7, the video and two rehearsals. TODO(S11 website): once #186 merges, confirm the website URL and add a screenshot of Home to `figures/`.
 
 ## Sources
 
