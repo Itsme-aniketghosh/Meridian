@@ -65,7 +65,7 @@ class Main(unittest.TestCase):
     def test_runs_the_views_on_the_copy_on_all_addresses(self):
         env = {"MERIDIAN_RUN_ID": "r", "MERIDIAN_BLOCK_URI": "gs://b/o", "PORT": "9000"}
         d = tempfile.mkdtemp()
-        env["MERIDIAN_BLOCK_PATH"] = f"{d}/m.sqlite"
+        env["MERIDIAN_BLOCK_PATH"] = str(Path(d) / "m.sqlite")  # start.py passes str(Path), so \ on Windows
         with mock.patch.dict(S.os.environ, env, clear=True), \
                 mock.patch.object(S, "fetch", return_value=1) as fetch, \
                 mock.patch.object(S.os, "chdir"), mock.patch.object(S.os, "execv") as execv:
@@ -73,7 +73,7 @@ class Main(unittest.TestCase):
         fetch.assert_called_once()
         argv = execv.call_args[0][1]
         self.assertEqual(argv[1:5], ["-m", "meridian.views", "--run-id", "r"])
-        for flag, value in (("--serve", "9000"), ("--host", "0.0.0.0"), ("--db", f"{d}/m.sqlite")):
+        for flag, value in (("--serve", "9000"), ("--host", "0.0.0.0"), ("--db", str(Path(d) / "m.sqlite"))):
             self.assertEqual(argv[argv.index(flag) + 1], value)
         self.assertIn("--site", argv)
 
