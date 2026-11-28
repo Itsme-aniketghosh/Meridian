@@ -128,10 +128,18 @@ const SOURCE = { template: "Template", llm: "LLM · passed the gate", cache: "LL
 export function Texts({ s }) {
   const [copied, copy] = useCopy();
   if (!s.texts.length) return html`<p class="empty-note">Nothing to say on this block.</p>`;
-  return html`<div class="texts">${s.texts.map((t, k) => html`<div class="note" key=${k}>
+  return html`<div class="texts">${s.texts.map((t, k) => html`<${Note} key=${k} t=${t}
+    copy=${html`<${CopyBtn} text=${t.body} id=${"t" + k} label=${t.kind === "draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} copied=${copied} copy=${copy} />`} />`)}</div>`;
+}
+/* a long text (a draft listing hundreds of call sites) shows its start; Copy always takes the whole text */
+const LONG = 600;
+export function Note({ t, copy }) {
+  const [all, setAll] = useState(false);
+  const long = t.body.length > LONG;
+  return html`<div class="note">
+    <div class="body">${long && !all ? t.body.slice(0, t.body.lastIndexOf(",", LONG) + 1 || LONG) + " …" : t.body}</div>
     <div class="src">${SOURCE[t.source] || t.source}${t.model ? " · " + t.model : ""}${t.team ? " · " + t.team : ""}</div>
-    <div class="body">${t.body}</div>
-    <div class="acts"><${CopyBtn} text=${t.body} id=${"t" + k} label=${t.kind === "draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} copied=${copied} copy=${copy} /></div></div>`)}</div>`;
+    <div class="acts">${copy}${long ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
 }
 export function Diffs({ s }) {
   const [copied, copy] = useCopy();

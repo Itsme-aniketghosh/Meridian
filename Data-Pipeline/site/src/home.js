@@ -65,7 +65,7 @@ function Heatmap({ repo, sel, setSel }) {
 function StartHere({ a, go, repo }) {
   const p = heat(a), calls = Object.entries(a.calls || {});
   return html`<div class="start" key=${a.area}>
-    <div class="pk-title"><span class="sub">${a.team ? "Owned by " + a.team : "Unowned, needs review"}</span><h2><code>${a.area}</code></h2></div>
+    <div class="pk-title"><h2><code>${a.area}</code></h2><span class="sub">${a.team ? "Owned by " + a.team : "Unowned, needs review"}</span></div>
     <div class="figures"><div class="fig"><b>${pctOf(p)}</b><span>changed in the year</span></div><div class="fig"><b>${n(a.changes_90)}</b><span>changes, 90 days</span></div><div class="fig"><b>${n(a.files)}</b><span>files</span></div></div>
     ${a.start.length ? html`<div class="section"><div class="section-h"><h2>Start here</h2><small>Most-changed files, last 90 days</small></div>
       <div>${a.start.map(([path, c]) => html`<div class="mini" key=${path}><span class="mono" title=${path}>${path}</span><span>${n(c)} changes</span><span></span></div>`)}</div></div>`

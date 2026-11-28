@@ -38,7 +38,7 @@ function StaffPeek({ m, go }) {
   const { data: v, error, loading } = useApi("/api/staff" + qs({ repo: m.repo, symbol: m.symbol }));
   const [more, setMore] = useState(false);
   return html`<div class="peek-in">
-    <div class="pk-title"><span class="sub mono">${m.repo}</span><h2><code>${m.symbol}</code></h2></div>
+    <div class="pk-title"><h2><code>${m.symbol}</code> <span class="muted mono" style=${{ fontSize: "13px", fontWeight: 400 }}>· ${m.repo}</span></h2></div>
     <div class="acts" style=${{ flexWrap: "wrap" }}><button class="btn" onClick=${() => go("owner", { symbol: m.symbol, repo: m.repo })}>Open the migration <kbd>↵</kbd></button>
       <button class="btn ghost" onClick=${() => go("tickets", { repo: m.repo, symbol: m.symbol })}>Ticket tools</button></div>
     ${loading ? html`<${Loading} what="Reading this API's rows" />` : error ? html`<${Failed} error=${error} />` : html`
@@ -73,7 +73,7 @@ export function Migration({ go, params }) {
       <div class="figures">
         <${Fig} v=${`${n(done.removed)} / ${n(done["call sites"])}`} l="call sites removed" />
         <${Fig} v=${eta["estimated done"] ? fmt(eta["estimated done"]) : "No ETA yet"} l=${eta["estimated done"] ? "estimated done" : "too few removals to project"} />
-        <${Fig} v=${n(teams.filter((x) => x.status === "STALLED").length)} l="teams stalled" cls=${teams.some((x) => x.status === "STALLED") ? "late" : ""} />
+        <${Fig} v=${n(teams.filter((x) => x.status === "STALLED").length)} l=${teams.filter((x) => x.status === "STALLED").length === 1 ? "team stalled" : "teams stalled"} />
       </div>
       <div class="section"><div class="section-h"><h2>Teams</h2><small>J / K to move · Enter opens the team's list</small></div>
         <div class="list"><div class="cols c-team" aria-hidden="true"><span>Team</span><span class="r">Left</span><span>Status</span><span>Waiting on</span></div>
@@ -97,7 +97,7 @@ function Reasons({ t }) {
   return html`<div>
     ${list.length ? html`<div class="reasons">${list.map((r, k) => html`<div class="reason" key=${r.reason}><div class="reason-h"><span style=${{ color: "var(--text)" }}>${k + 1}. ${r.reason}</span><span class="muted">${n(r.evidence)} ${r.evidence === 1 ? "piece" : "pieces"} of evidence</span></div></div>`)}
       <p class="sub" style=${{ whiteSpace: "normal" }}>In the auditor's order. Reasons, never probabilities.</p></div>` : null}
-    <div class="note"><div class="src">${t.source === "template" ? "Template" : "LLM · passed the gate"}${t.model ? " · " + t.model : ""}</div><div class="body">${t.body}</div>
+    <div class="note"><div class="body">${t.body}</div><div class="src">${t.source === "template" ? "Template" : "LLM · passed the gate"}${t.model ? " · " + t.model : ""}</div>
       <div class="acts"><${CopyBtn} text=${t.body} id="note" label="Copy note" copied=${copied} copy=${copy} /></div></div>
   </div>`;
 }
