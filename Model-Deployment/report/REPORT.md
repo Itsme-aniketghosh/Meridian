@@ -125,7 +125,7 @@ pull the last block → restore the cache → anything new? → collect, history
 
 - The clone, Jira pull and SZZ cache are kept in GCS between runs (831.4 MB). A cold first run took **1 h 6 min 21 s** (about 36 min collect, 27.6 min SZZ); a warm run with nothing new **45 s**, with the cache restored in 17 s (RUN-LOG §12–13).
 - **End to end, live:** the deploy runs of Nov 25 copied the `history.pkl` that run 9 wrote 3 minutes earlier, so live `/score` (revision `meridian-risk-00003-biw`) serves block `952ff020`'s history (RUN-LOG §13).
-- **The schedule is paused** (`deploy.toml [schedule] paused = true`). TODO(S4 refresh): unpause it before the expo, or record why it stays paused.
+- **The schedule is on** since Nov 27 (`deploy.toml [schedule] paused = false`, applied with the Airflow VM, #191): the job runs daily at 03:00 UTC. The first nightly (Nov 28, execution `meridian-refresh-cfk8j`) found new commits and built block `2191749f` in **6 min 2 s**: update 2 min 59 s, drift found (PSI 0.4616 on `la`), retrain due and logged with the switch off (RUN-LOG §16).
 
 ### 3.5 Retrain and promotion
 
@@ -139,7 +139,7 @@ pull the last block → restore the cache → anything new? → collect, history
 | Message | Sent by | Live status |
 |---|---|---|
 | New model deployed · deploy stopped · rolled back · rollback failed · canary failed | `deploy.yml` → `notify.py` → `alert.py` (#168, #181) | Tested against the local Slack stand-in. TODO(S3 deploy): first real messages and screenshots from the live session |
-| Retrain triggered: not better, kept / refit passed gate / promoted | the refresh job (#174) | In T1–T3 **logged, not posted**: no webhook was attached to the job (RUN-LOG §15). TODO(S4 refresh): attach `MERIDIAN_SLACK_WEBHOOK` to the job and capture one real message |
+| Retrain triggered: not better, kept / refit passed gate / promoted | the refresh job (#174) | In T1–T3 **logged, not posted** (RUN-LOG §15). `MERIDIAN_SLACK_WEBHOOK` attached Nov 27, and the job's image carries the one-voice and retry fixes since Nov 28 (#180, RUN-LOG §16). With the switch off, the job posts only on a failure, so no message yet. TODO(S4 refresh): one real message, from a by-hand run with the switch on |
 | Drift found: retrain due | Cloud Monitoring's log-based alert on the job's D5 line (#160) | `#meridian-alerts` connected Nov 24 (#171). TODO(S6 monitoring): screenshot of a drift alert in Slack |
 | 5xx, p95, `/health`, job failed | Cloud Monitoring (#160) | Same channel. TODO(S6 monitoring): one fired alert, screenshot |
 
@@ -195,7 +195,7 @@ The same rules fired on val 2023, the year the model beats lines × files by +0.
 | Decay | 2025H1, 103 positives | model − lines × files **[−0.010, +0.079]**: the lower bound is below 0 |
 
 - **Risks, stated at sign-off:** the signed rules were picked on the same val months they're scored on (0.25 against a val maximum of 0.229 is a small margin); 100 positives a half-year is about 1,600 commits at 2025's 6% rate, so a half may be skipped; a latest-year reference follows slow drift, with decay as the backstop.
-- **Open on the data side:** `prior_bug_fixes` falls year on year (median 12 in 2016, 1 in 2025–26). Whether that's Spark maturing or fixes not yet found at the snapshot is open. TODO(S4 refresh / S5 monitor): settle it, or keep it listed as open.
+- **Open on the data side:** `prior_bug_fixes` falls year on year (median 12 in 2016, 1 in 2025–26). Whether that's Spark maturing or fixes not yet found at the snapshot is open, and stays listed as open for this phase: settling it needs each year's count re-read at a later snapshot, which the nightly blocks will give after the expo.
 
 ### 5.3 Decay on settled windows
 
@@ -298,7 +298,7 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 | Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | All built and tested against a local Slack stand-in; none captured live yet | **Pending.** TODO(S7 notifications): the four screenshots into `figures/` |
 | Cost | under $10; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; spend not yet read | **Pending.** TODO(S1 infra), §9 |
 | Refresh speed | new block to monitoring report ≤ 10 min | 7 m 57 s warm with new commits (T1) | **Met** (warm; a cold first run is 1 h 6 min, once) |
-| Retrain speed | drift found to a new champion in the registry ≤ 15 min | refit and gate 101 s (T1); `model.yml` 2 m 26 s (T5); never measured end to end | **Open.** TODO(S4 refresh): state it as two halves or measure one |
+| Retrain speed | drift found to a new champion in the registry ≤ 15 min | Two halves, each measured: drift found to the gate's verdict in the job, 101 s (T1); `model.yml` on main to the registry, 2 m 26 s (T5). Together about 4 min of machine time. Between them a person starts `model.yml` (decided Nov 27, §3.5), so it's never one timed run | **Met in two halves**, with the hand-off between them not timed |
 | Deploy speed | build ≤ 3 min cached; serving ≤ 15 min after `model.yml` | 3 s cached build locally (#182) | **Pending the live session.** TODO(S3 deploy) |
 | Loops turning | replay matches give every policy and walk-v1 an Elo on day 1; the fallback report runs on every refresh | fallback report: built and in the job (#177). Replay matches: no evidence yet | **Half met.** TODO(S1 infra, C4) |
 
