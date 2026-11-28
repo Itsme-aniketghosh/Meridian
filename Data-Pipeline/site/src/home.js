@@ -76,7 +76,9 @@ function StartHere({ a, go, repo }) {
 }
 
 /* ---------- who calls out: callers -> (intermediate) -> retiring APIs, from call_edge ---------- */
-const label = (k) => { const [p, s] = k.includes("::") ? k.split("::") : [null, k]; return { scope: s === "<module>" ? "module level" : s, file: p ? p.split("/").slice(-2).join("/") : null }; };
+/* call_edge names a node "path/to/file.py:scope" */
+const label = (k) => { const i = k.lastIndexOf(":"), p = i > 0 ? k.slice(0, i) : null, s = i > 0 ? k.slice(i + 1) : k;
+  return { scope: s === "<module>" ? "module level" : s, file: p ? p.split("/").slice(-2).join("/") : null }; };
 function CallGraph({ links: all }) {
   const srcs = new Set(all.map((l) => l[0])), dsts = new Set(all.map((l) => l[1]));
   const inter = [...dsts].filter((x) => srcs.has(x));
@@ -198,13 +200,14 @@ export function Home({ go, params }) {
   const repo = useMemo(() => v && shape(v), [v]);
   const hottest = (r) => r.areas.reduce((b, a, i) => (a.changes_90 > r.areas[b].changes_90 ? i : b), 0);
   const [selBy, setSel] = useState({});
+  const [allAreas, setAllAreas] = useState(false);
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   if (!repo.areas.length) return html`<div class="home"><${DataLine} meta=${v.meta} /><p class="empty-note">This repository has no files in the block.</p></div>`;
   const sel = selBy[repo.repo] ?? hottest(repo);
   const quiet = 1 - repo.touched / repo.files;
   const busy = [...repo.areas].sort((x, y) => y.changes_90 - x.changes_90).slice(0, 2);
-  const quietBig = [...repo.areas].sort((x, y) => (y.files - y.touched) - (x.files - x.touched))[0];
+  const quietBig = repo.areas.filter((a) => !busy.includes(a) && heat(a) < 0.5).sort((x, y) => (y.files - y.touched) - (x.files - x.touched))[0];
   const order = [...repo.areas].sort((x, y) => y.changes_90 - x.changes_90);
   const max90 = Math.max(1, order[0].changes_90);
   const unowned = repo.areas.filter((a) => !a.team).reduce((s, a) => s + a.files, 0) / repo.files;
@@ -234,9 +237,10 @@ export function Home({ go, params }) {
         ${repo.links.length ? html`<${CallGraph} links=${repo.links} key=${repo.repo} />` : html`<p class="empty-note">${repo.graphNote || `${short(repo.repo)} calls none of the APIs being retired, so there's no call graph for it.`}</p>`}</div>
     </section>
     <section class="card"><div class="card-h"><h2>What each area is doing</h2><small>Busiest first, last 90 days · ${pctOf(unowned)} of files are in areas with no owning team</small></div>
-      <div class="bars">${order.map((a) => { const idx = repo.areas.indexOf(a); return html`<button class="bar-row area-row" key=${a.area} onClick=${() => { setSel((o) => ({ ...o, [repo.repo]: idx })); jump("where"); }} aria-current=${idx === sel ? "true" : "false"}>
+      <div class="bars">${(allAreas ? order : order.slice(0, 12)).map((a) => { const idx = repo.areas.indexOf(a); return html`<button class="bar-row area-row" key=${a.area} onClick=${() => { setSel((o) => ({ ...o, [repo.repo]: idx })); jump("where"); }} aria-current=${idx === sel ? "true" : "false"}>
         <span class="bar-label mono">${a.area}</span><span class="bar-track"><span class="bar-fill" style=${{ width: a.changes_90 / max90 * 100 + "%" }}></span></span>
-        <span class="bar-val">${n(a.changes_90)}</span><span class="sub">${a.team || "unowned"}</span></button>`; })}</div></section>
+        <span class="bar-val">${n(a.changes_90)}</span><span class="sub">${a.team || "unowned"}</span></button>`; })}</div>
+      ${order.length > 12 ? html`<button class="btn ghost more" onClick=${() => setAllAreas(!allAreas)}>${allAreas ? "Show the busiest 12" : `Show all ${n(order.length)} areas`}</button>` : null}</section>
     <${Broke} />
     ${repo.kb.length ? html`<section aria-label="What Meridian has read"><div class="kb-strip">
       ${[...repo.kb].sort((a, b) => b.rows - a.rows).slice(0, 7).map((r) => html`<div key=${r.table}><b>${n(r.rows)}</b><span class="mono">${r.table}</span></div>`)}

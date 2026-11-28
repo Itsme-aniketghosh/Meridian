@@ -62,7 +62,7 @@ function App() {
   const [{ view, params }, setRoute] = useState(parse);
   const [cmd, setCmd] = useState(false);
   const [role, setRole] = useState("staff");
-  const home = useApi("/api/home");
+  const home = useApi("/api/scopes");   // the cheapest view with meta: views.py answers one request at a time
   useEffect(() => { const r = Object.keys(ROLES).find((k) => ROLES[k][1].includes(view)); if (r && !ROLES[role][1].includes(view)) setRole(r); }, [view]);
   useEffect(() => { const f = () => setRoute(parse()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   useEffect(() => { const f = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setCmd((c) => !c); } }; addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, []);
