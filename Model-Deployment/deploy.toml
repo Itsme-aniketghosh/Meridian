@@ -65,8 +65,17 @@ timeout_s = 30          # per call: Cloud Run's request timeout ([services.risk]
 max_error_rate = 0.01   # the canary's non-200s and unanswered calls: PLAN §4 alerts on 5xx over 1%
 max_p95_ms = 2000       # the canary's p95 latency: PLAN §4's bar, p95 under 2 s warm (Nov 24: 333 ms)
 
-[services.views]   # S9, stretch
+[services.views]   # S9: the website and phase 2's views on one block (Model-Deployment/views/Dockerfile)
 name = "meridian-views"
+run_id = "c5118b019d642a9b"                          # the block the expo shows (EXPO.md)
+block_object = "blocks/c5118b019d642a9b/meridian.sqlite"   # in buckets.block; start.py copies it at start
+min_instances = 0    # scales to zero; Rochan sets 1 for the expo window (EXPO.md)
+max_instances = 2    # views.py answers one request at a time (a lock), so more instances, not more concurrency
+cpu = "1"
+memory = "2Gi"       # Cloud Run's disk is memory: the block's copy (~640 MB) plus the views' kept answers
+concurrency = 20
+timeout_s = 60       # an uncached /api/export takes ~0.3 s; the first request on a cold block a few seconds
+public = true        # the expo's visitors; no names out (Data-Pipeline/tests/test_views_no_names.py)
 
 [jobs.refresh]   # S4
 name = "meridian-refresh"
