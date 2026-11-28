@@ -94,7 +94,7 @@ class Names(unittest.TestCase):
         self.assertEqual((alerts["error_rate"], alerts["error_window_min"], alerts["p95_latency_s"],
                           alerts["cold_start_s"]), (0.01, 10, 2, 15))
         self.assertEqual((budget["amount_usd"], budget["alert_at"], budget["phase_target_usd"]),
-                         (25, [0.5, 0.9, 1.0], 5))
+                         (25, [0.5, 0.9, 1.0], 10))
 
     def test_the_budget_covers_the_phase(self):
         # Work starts Wed Nov 18, and the phase is due Mon Dec 7 (PLAN §11)

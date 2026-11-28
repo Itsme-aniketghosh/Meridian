@@ -285,8 +285,8 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
   - the schedule is paused until S4;
   - the buckets and the image repo start empty, and keep no soft-deleted copies;
   - a secret with no value isn't billed.
-- **The bar** is under $5 for the phase (PLAN §6).
-- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, ~$5 for the rest of the phase**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25).
+- **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
+- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, ~$5 for the rest of the phase**. Stopped, only the disks and snapshots bill. It was added after the first $5 bar was set (signed off Nov 25), and is one reason the bar is now $10.
 - **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
 - **The budget** covers Nov 17 – Dec 7, not a calendar month.
   - **When:** at $12.50, $22.50 and $25 of use.

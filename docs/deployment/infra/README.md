@@ -58,5 +58,5 @@ Start from PLAN.md phase 2 §11's tree and cut what we don't need:
 
 - [ ] `terraform apply` from an empty project gives everything in PLAN §2, and `destroy` removes it
 - [ ] CI's registry push still works after the import
-- [ ] Budget alerts exist; the billing page shows under $5 for the phase
+- [ ] Budget alerts exist; the billing page shows under $10 for the phase
 - [ ] Every policy and walk-v1 has a replay Elo; the live count is in the report

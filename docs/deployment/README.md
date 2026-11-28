@@ -19,7 +19,7 @@ Each person has one folder here with their steps, dates, checklist and "done whe
 - **Bars before runs.** Each step's pass bar is in PLAN §6. Write your measured number next to it, with its source, in your PR.
 - **The push check stays LLM-free**, and P9 stays lines × files: the model ranks, it doesn't alert (phase 2 §10).
 - **One PR per step**, merged by Aniket. Reruns that cost $0 say so in the PR.
-- **Cost:** under $5 for the phase. Anything that bills while idle (Vertex endpoint, GKE, Composer, Cloud SQL, a VM) needs Aniket's OK first.
+- **Cost:** under $10 for the phase (was $5; raised Nov 28). Anything that bills while idle (Vertex endpoint, GKE, Composer, Cloud SQL, a VM) needs Aniket's OK first.
 
 ## Contracts
 

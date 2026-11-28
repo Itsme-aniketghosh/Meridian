@@ -129,7 +129,7 @@ github_dispatch = "MERIDIAN_GITHUB_DISPATCH"   # the job's token for repository_
 [budget]   # C7, PLAN §6. The team's emails for the alerts stay out of git (terraform.tfvars)
 amount_usd = 25
 alert_at = [0.5, 0.9, 1.0]
-phase_target_usd = 5
+phase_target_usd = 10   # was 5; raised Nov 28 for the Airflow VM (~$5, signed off Nov 25) and the expo's warm instances
 start = "2026-11-17"   # the phase, not the calendar month (a monthly budget would reset on Dec 1)
 end = "2026-12-07"
 
