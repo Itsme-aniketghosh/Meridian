@@ -140,6 +140,9 @@ def build():
     ins("file_bug_fixes",
         [dict(run_id="R2", repo=REPO, path=p, bug_fixes=n, fix_keys=json.dumps([f"BUG-{i}" for i in range(n)]),
               window_start="2025-10-01T00:00:00Z", window_end=R2[1]) for p, (_, _, n) in FILES.items() if n])
+    ins("bug_inducing", [dict(run_id="R2", repo=REPO, fix_sha=f, key=k, path=p, inducing_sha=i) for f, k, p, i in (
+        ("f0", "BUG-0", "cart/pricing.py", "a1"), ("f1", "BUG-1", "cart/pricing.py", "a1"),
+        ("f2", "BUG-2", "cart/pricing.py", "a0"), ("f9", "BUG-0", "shared/client.py", "a0"))])
     ins("person", [dict(run_id="R2", person_id=p, name=p[2:].title(), is_bot=0) for p in PEOPLE])
     ins("person_alias", [dict(run_id="R2", email=e, person_id=p, name=p[2:].title(), generic=0, source="single")
                          for p, (e, _) in PEOPLE.items()])

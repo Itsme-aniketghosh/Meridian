@@ -9,7 +9,12 @@
     /consumer/<team>      the consumer view         /api/consumer/<team>
     /push/<sha>           the push-check notes      /api/push/<sha>       (/push lists the pushes)
     /tickets              the ticket tools          /api/tickets
+    /home?repo=           a repo's home             /api/home?repo=       (default: the repo with the most files)
+    /scopes               every (repo, symbol)      /api/scopes
+                                                    /api/export?repo=&agent=claude|codex   CLAUDE.md or AGENTS.md
     ?repo=&symbol=        which (repo, symbol) a view shows; the default is the one with the most call sites
+
+    --site <dir>          serve the website from <dir> for every path but /api/...: the pages above become JSON only
 
 Built on tests/dashboard.py's pattern: the standard library, no web framework, served on 127.0.0.1 only, GET only.
 The block is opened read-only and every number comes from KNOWLEDGE-BASE.md's named queries (rows) or from the
@@ -35,6 +40,7 @@ import argparse
 import html
 import http.server
 import json
+from collections import Counter
 import sqlite3
 import sys
 import threading
@@ -45,11 +51,13 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from meridian import agents as G
 from meridian import auditor as A
 from meridian.common import CONFIG, h, handoff, load_config, log
+from meridian.diffs import RULES
+from meridian.fact_gate import _EMAIL, _UNSAFE, _words
 from meridian.llm_cache import Cache
 from meridian.pushcheck import NAMES as CHECKS, kb_queries
 from meridian.writer import missing_indexes
 
-VIEWS = ("staff", "owner", "consumer", "push", "tickets")
+VIEWS = ("staff", "owner", "consumer", "push", "tickets", "home", "scopes")
 FIXTURE_NOTE = "fixture acme/shop (KNOWLEDGE-BASE.md): a made-up repo that tells 02-product's story, not real data"
 
 
@@ -70,6 +78,9 @@ class Block:
         if not row:
             raise SystemExit(f"the block has no run {run_id}")
         self.run_id, self.at, self.status = row
+        (shas,), = db.execute("SELECT repo_shas FROM run WHERE run_id = ?", (run_id,))
+        self.shas = json.loads(shas or "{}")
+        self._kb = None
         A.point(db, self.at, None, None, run_id, self.q)  # every repo, as of the snapshot
         counts, self.team_pairs = {}, {}
         for repo, symbol, team, n in db.execute(
@@ -141,6 +152,14 @@ class Block:
             "SELECT push_sha, base_run_id, check_id, target, outcome, decided_at FROM push_alert "
             "ORDER BY push_sha, check_id, target") if r[1] in known]
 
+    def kb_counts(self):
+        """[[table, rows]] for every table in the block, counted once (block-wide, not as of anything)."""
+        if self._kb is None:
+            tables = [r[0] for r in self.db.execute(
+                "SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+            self._kb = [[t, self.db.execute(f'SELECT count(*) FROM main."{t}"').fetchone()[0]] for t in tables]
+        return self._kb
+
     def meta(self):
         return {"run_id": self.run_id, "snapshot_at": self.at, "status": self.status, "coverage": self.coverage,
                 "data": "fixture" if self.fixture else "real", "note": FIXTURE_NOTE if self.fixture else ""}
@@ -165,7 +184,7 @@ def default_path(b, view):
     """A view's page at the block's default scope; the consumer view's is the team with the most sites left there."""
     if view == "staff":
         return "/"
-    if view in ("push", "tickets"):
+    if view in ("push", "tickets", "home", "scopes"):
         return "/" + view
     repo, symbol = b.scope()
     if view == "owner":
@@ -304,6 +323,175 @@ def tickets(b, repo=None, symbol=None):
                 [("Staff view", href(repo=repo, symbol=symbol))])
 
 
+def area_of(paths):
+    """path -> area: its top-level folder, or the top two levels in a folder holding over a quarter of the files."""
+    tops = Counter(p.split("/")[0] for p in paths if "/" in p)
+    big = {t for t, n in tops.items() if n * 4 > len(paths)}
+
+    def area(path):
+        parts = path.split("/")
+        if len(parts) == 1:
+            return "(root)"
+        return "/".join(parts[:2]) if parts[0] in big and len(parts) > 2 else parts[0]
+    return area
+
+
+def _home(b, repo=None):
+    """(the home view, its raw rows): the export reads both. As of the snapshot; the windows count back from the
+    repo's clock, its newest commit (KNOWLEDGE-BASE.md's home_* queries)."""
+    repos = b.rows("home_repos")[1]
+    names = [r for r, _ in repos]
+    repo = names[0] if repo is None and names else repo
+    if repo not in names:
+        raise NotFound(f"no files for repo={repo}")
+    A.point(b.db, b.at, repo, None, b.run_id, b.q)  # every symbol of the repo
+    (clock,), = b.rows("home_clock", repo=repo)[1]
+    files = b.rows("home_files", repo=repo)[1]
+    area = area_of([f[0] for f in files])
+    by_area = {}
+    for path, team, year, recent in files:
+        a = by_area.setdefault(area(path), {"files": 0, "year": 0, "recent": 0, "teams": Counter(), "top": []})
+        a["files"] += 1
+        a["year"] += year > 0
+        a["recent"] += recent
+        a["teams"][team] += 1
+        if recent:
+            a["top"].append((-recent, path))
+
+    def owner(teams):  # "" when the owner rule abstained for most of the area's files
+        named = sorted((-n, t) for t, n in teams.items() if t != "unowned")
+        return "" if not named or teams["unowned"] * 2 > sum(teams.values()) else named[0][1]
+    areas = sorted(([k, a["files"], a["year"], a["recent"], owner(a["teams"])] for k, a in by_area.items()),
+                   key=lambda r: (-r[3], r[0]))
+    start = [[k, p, -n] for k, *_ in areas for n, p in sorted(by_area[k]["top"])[:3]]
+    sites = b.rows("home_sites")[1]
+    retiring = sorted(([k, s, n] for (k, s), n in Counter((area(p), s) for p, _, s, _, _ in sites).items()),
+                      key=lambda r: (-r[2], r[0], r[1]))
+    year = {f[0]: f[2] for f in files}
+    bugs = [[p, n, year.get(p, 0), ", ".join(json.loads(keys))]
+            for p, n, keys in b.rows("home_bug_sources", repo=repo)[1]]
+    szz = [r for (r,) in b.db.execute("SELECT DISTINCT repo FROM bug_inducing ORDER BY repo")]
+    calls = b.rows("home_calls", repo=repo)[1]
+    sections = [
+        table("Headline", ["files", "changed in the last year", "repo clock"],
+              [[len(files), sum(f[2] > 0 for f in files), clock]]),
+        table("Areas", ["area", "files", "changed in the last year", "changes in the last 90 days", "owning team"],
+              areas, "an empty owning team: the owner rule abstained for most of the area's files (unowned)"),
+        table("Start here", ["area", "path", "changes in the last 90 days"], start,
+              "the most-changed files of each area, at most three"),
+        table("Retiring APIs by area", ["area", "symbol", "call sites"], retiring,
+              "" if retiring else "no tracked symbol has a call site in this repo"),
+        table("Where bugs came from", ["path", "bug-introducing commits", "changes in the last year", "fix keys"],
+              bugs, "" if bugs else f"bug sources exist for {', '.join(szz) or 'no repo'} only"),
+        table("Who calls out", ["caller", "callee", "calls"], calls,
+              "calls of a tracked symbol and of the functions that make them" if calls else
+              "this repo calls no tracked symbol"),
+        table("Knowledge base", ["table", "rows"], b.kb_counts(), "rows in the whole block, every repo"),
+    ]
+    v = page(b, "home", repo, {"repo": repo}, sections, [(r, href("home", repo=r)) for r in names])
+    return v, {"repo": repo, "clock": clock, "sites": sites, "areas": areas, "start": start, "bugs": bugs,
+               "calls": calls, "szz": szz, "year": year}
+
+
+def home(b, repo=None):
+    return _home(b, repo)[0]
+
+
+def scopes(b):
+    """Every (repo, symbol) with call sites as of the snapshot, the most sites first: the website's picker."""
+    teams = Counter(p for ps in b.team_pairs.values() for p in ps)
+    rows = [[r, s, n, teams[(r, s)]] for r, s, n in b.pairs]
+    return page(b, "scopes", "Retiring APIs", {}, [table("Retiring APIs", ["repo", "symbol", "call sites", "teams"],
+                                                         rows)])
+
+
+AGENT_FILES = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
+EXPORT_LINES = 300
+
+
+def _more(rows, cap, what):
+    return rows[:cap] + ([f"- and {len(rows) - cap} more {what}"] if len(rows) > cap else [])
+
+
+def export(b, repo=None, agent="claude"):
+    """(file name, markdown) for a coding agent: the repo's home plus its retiring APIs' teams, blast radius and
+    stored one-line swaps. Facts only (paths, scopes, counts, SHAs, ticket keys, team names): no commit subject or
+    ticket text, no person, and any line _UNSAFE reads is dropped. CLAUDE.md and AGENTS.md differ only by name."""
+    if isinstance(b, Site):
+        b = b.pick("home")
+    if agent not in AGENT_FILES:
+        raise NotFound(f"no agent {agent}: claude or codex")
+    name = AGENT_FILES[agent]
+    _, d = _home(b, repo)  # leaves asof on (repo, every symbol)
+    repo = d["repo"]
+    sites, symbols = d["sites"], sorted({s for _, _, s, _, _ in d["sites"]})
+    swap = {n: f"{m}.{x}" for (_, n), (m, x) in RULES.items()}
+    blast = {r[0]: r[1:] for r in b.rows("home_blast")[1]}
+    fix_keys = dict(b.db.execute("SELECT path, fix_keys FROM file_bug_fixes WHERE repo = ?", (repo,)))
+    out = [f"# {name} · {repo}", "",
+           f"Facts about {repo} from Meridian's block, as of the snapshot. Teams, never people.", "",
+           f"- repo: {repo}", f"- run_id: {b.run_id}", f"- snapshot_at: {b.at}"]
+    out += [f"- pinned SHA: {b.shas[repo]}"] if b.shas.get(repo) else []
+    out += [f"- repo clock (newest commit): {d['clock']}", "", "## Rules for coding agents", ""]
+    for s in symbols:
+        n = sum(x[2] == s for x in sites)
+        out.append(f"- Add no new calls to `{s}` ({n} call sites left)" + (f"; use `{swap[s]}`." if s in swap else "."))
+    if not symbols:
+        out.append("- No tracked API is being retired in this repo.")
+    out += ["- Hotspot files (below) get small changes: one concern per change.",
+            "- An area's owning team reviews changes to it. An area marked unowned has no owner team: a person "
+            "routes the review.",
+            "- Calls inside `except` have no automatic swap: change them by hand and keep the same handling."]
+    out += _more([f"  - `except` call: {p}:{ln} ({s})" for p, ln, s, _, e in sites if e], 10, "calls inside except")
+    out += ["", "## Areas", "",
+            "| area | files | changed in the last year | changes in the last 90 days | owning team |",
+            "|---|---|---|---|---|"]
+    out += _more([f"| {a} | {f} | {y} | {r} | {t or 'unowned, needs review'} |" for a, f, y, r, t in d["areas"]],
+                 40, "areas")
+    out += ["", "## Hotspots", "", "The most-changed files of each area in the last 90 days, with their bug-fix keys.",
+            ""]
+    hot = sorted(d["start"], key=lambda r: (-r[2], r[1]))
+    out += _more([f"- {p} ({a}): {n} changes in the last 90 days" +
+                  (f"; fixes {', '.join(json.loads(fix_keys[p]))}" if p in fix_keys else "")
+                  for a, p, n in hot], 30, "files")
+    out += ["", "Where bugs came from (SZZ):", ""]
+    out += [f"- {p}: {n} bug-introducing commits, {y} changes in the last year; fixes {k}"
+            for p, n, y, k in d["bugs"]] or [f"- none: bug sources exist for {', '.join(d['szz']) or 'no repo'} only"]
+    out += ["", "## Retiring APIs", ""]
+    for s in symbols:
+        teams = Counter(t for _, _, x, t, _ in sites if x == s)
+        line = f"- `{s}`" + (f" → `{swap[s]}`" if s in swap else "") + \
+            f": {sum(teams.values())} call sites left; teams " + \
+            ", ".join(f"{t} ({n})" for t, n in sorted(teams.items(), key=lambda x: (-x[1], x[0])))
+        if s in blast:
+            line += f"; blast radius {blast[s][1]} calls in {blast[s][2]} files, depth up to 3"
+        out.append(line)
+    out += [] if symbols else ["- none"]
+    out += ["", "## Call graph", "", "Calls of the retiring APIs and of the functions that make them.", ""]
+    out += [f"- {a} → {c} ({n} calls)" for a, c, n in d["calls"]] or ["- none: this repo calls no tracked symbol"]
+    swaps = []
+    for _, where, _, _, body in b.suggestions("diff"):
+        old = [x[1:].strip() for x in body.split("\n") if x.startswith("-") and not x.startswith("---")]
+        new = [x[1:].strip() for x in body.split("\n") if x.startswith("+") and not x.startswith("+++")]
+        if len(old) == len(new) == 1:
+            swaps.append(f"- {where}: `{old[0]}` → `{new[0]}`")
+    out += ["", "## Ready one-line swaps", ""] + (_more(swaps, 40, "swaps") or ["- none stored in this block"])
+    share = b.cfg.get("ownership", {}).get("min_share", 0.30)
+    out += ["", "## What this file doesn't know", "",
+            "- Bug sources are per file, not per method or line.",
+            f"- Bug sources (SZZ) exist for {', '.join(d['szz']) or 'no repo'} only.",
+            "- Call edges reach only towards tracked APIs, two levels up: other calls are not in the block.",
+            "- One snapshot: no trend, nothing about faster or slower.",
+            f"- Ownership abstains below a {share} commit share: those files show as unowned."]
+    person = _words([p for p in G.names(b.db)[1] if len(p) > 3])  # shorter names match words (tests/test_views.py)
+    # the file's own name isn't a person, though a contributor may be called Claude
+    out = [x for x in out if not (_UNSAFE.search(x) or _EMAIL.search(x) or
+                                  person and person.search(x.replace(name, "")))]
+    if len(out) > EXPORT_LINES:
+        out = out[:EXPORT_LINES - 1] + [f"- and {len(out) - EXPORT_LINES + 1} more lines"]
+    return name, "\n".join(out) + "\n"
+
+
 def href(*segments, **query):
     """A link: each path segment is escaped on its own (a real team is named like "org/repo"), then the query."""
     path = "/" + "/".join(quote(str(s), safe="") for s in segments)
@@ -349,6 +537,10 @@ def route(b, path):
         return push(b, rest[0] if rest else None), as_json
     if view == "tickets" and not rest:
         return tickets(b, repo, symbol), as_json
+    if view == "home" and not rest:
+        return home(b, repo), as_json
+    if view == "scopes" and not rest:
+        return scopes(b), as_json
     raise NotFound(f"no view at {url.path}")
 
 
@@ -418,33 +610,81 @@ def to_json(v):
     return json.dumps(v, indent=1, sort_keys=True, ensure_ascii=False, default=str) + "\n"
 
 
-def serve(b, port):
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".mp4": "video/mp4",
+         ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
+
+
+def static(site, path):
+    """(code, bytes, content type, headers) for a GET of the website in `site` (a resolved folder). A path that
+    leaves the folder is refused; one that names no file gets index.html (the single-page app routes it)."""
+    rel = unquote(urlsplit(path).path).lstrip("/")
+    target = (site / rel).resolve()
+    if "\\" in rel or (target != site and site not in target.parents):  # a backslash climbs out on Windows only
+        return 403, b"outside the site", "text/plain; charset=utf-8", {}
+    if not target.is_file():
+        target = site / "index.html"
+    if not target.is_file():
+        return 404, b"no index.html in the site", "text/plain; charset=utf-8", {}
+    extra = {"Cache-Control": "no-cache"} if target.name == "index.html" else {}
+    return 200, target.read_bytes(), TYPES.get(target.suffix.lower(), "application/octet-stream"), extra
+
+
+def serve(b, port, site=None):
+    """site: a folder to serve the website from for every path but /api (None: the server-rendered pages)."""
+    site = Path(site).resolve() if site else None
+
     class Handler(http.server.BaseHTTPRequestHandler):
-        def reply(self, code, body, kind):
-            data = body.encode("utf-8")
+        def reply(self, code, body, kind, headers):
+            data = body.encode("utf-8") if isinstance(body, str) else body
             self.send_response(code)
-            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
+            for k, v in headers.items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
+            url, headers = urlsplit(self.path), {}
             try:
-                with lock:  # one request at a time: see the module docstring
-                    v, as_json = route(b, self.path)
-                    code, body, kind = (200, to_json(v), "application/json") if as_json else \
-                        (200, to_html(v), "text/html")
+                if site and url.path != "/api" and not url.path.startswith("/api/"):  # no block read: no lock
+                    code, body, kind, headers = static(site, self.path)
+                elif url.path.rstrip("/") == "/api/export":
+                    args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    with lock:
+                        if self.path not in answers:
+                            name, text = export(b, args.get("repo"), args.get("agent", "claude"))
+                            remember(self.path, (text, name))
+                        body, name = answers[self.path]
+                    code, kind = 200, "text/markdown; charset=utf-8"
+                    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+                else:
+                    with lock:  # one request at a time: see the module docstring
+                        if self.path not in answers:
+                            v, as_json = route(b, self.path)
+                            remember(self.path, (to_json(v), "application/json; charset=utf-8") if as_json else
+                                     (to_html(v), "text/html; charset=utf-8"))
+                        body, kind = answers[self.path]
+                        code = 200
             except NotFound as e:
-                code, body, kind = 404, str(e), "text/plain"
+                code, body, kind = 404, str(e), "text/plain; charset=utf-8"
             except Exception:  # any other failure is a 500, never a dropped connection
                 log(f"GET {self.path} failed:\n{traceback.format_exc()}")
-                code, body, kind = 500, "the view failed; the server log has the traceback", "text/plain"
-            self.reply(code, body, kind)
+                code, body, kind = 500, "the view failed; the server log has the traceback", "text/plain; charset=utf-8"
+            self.reply(code, body, kind, headers)
 
         def log_message(self, *a):  # one line per request on stdout, like the rest of the pipeline
             log(f"{self.command} {self.path}")
 
     lock = threading.Lock()
+    answers = {}  # path -> (body, kind or filename): the block is read-only, so a path's answer never changes
+
+    def remember(path, answer):
+        if len(answers) >= 2048:  # shortcut: forget everything at a cap, so odd query strings can't grow it unbounded
+            answers.clear()
+        answers[path] = answer
+
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     return srv
@@ -474,8 +714,12 @@ def main(argv=None):
     ap.add_argument("--real-only", action="store_true",
                     help="every view from the real block, even one with no rows there (default: decision 8)")
     ap.add_argument("--serve", type=int, metavar="PORT", help="serve on http://127.0.0.1:PORT/")
+    ap.add_argument("--site", type=Path, metavar="DIR",
+                    help="with --serve: the website's files, served for every path but /api/ (index.html if none)")
     ap.add_argument("--path", default="/", help="without --serve: print this page's JSON (e.g. /api/tickets)")
     a = ap.parse_args(argv)
+    if a.site and not (a.site / "index.html").is_file():
+        raise SystemExit(f"--site {a.site}: no index.html there")
     cfg = load_config(a.config)
     dbs = []
     try:
@@ -510,7 +754,7 @@ def main(argv=None):
                 raise SystemExit(str(e)) from None
             sys.stdout.write(to_json(v))
             return 0
-        srv = serve(site, a.serve)
+        srv = serve(site, a.serve, a.site)
         log(f"http://127.0.0.1:{a.serve}/ · {'fixture' if a.fixture else 'run ' + a.run_id}")
         try:
             srv.serve_forever()
