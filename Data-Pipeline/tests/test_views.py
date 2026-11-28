@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -597,6 +598,14 @@ class Server(unittest.TestCase):
     def get(self, p):
         with urllib.request.urlopen(self.url + p, timeout=10) as r:
             return r.status, r.headers.get("Content-Type"), r.read().decode("utf-8")
+
+    def test_a_repeated_path_is_answered_from_memory(self):
+        first = self.get("/api/home")
+        with mock.patch.object(V, "route", side_effect=AssertionError("recomputed")):
+            self.assertEqual(self.get("/api/home"), first)
+        with mock.patch.object(V, "route", side_effect=V.NotFound("no such view")):
+            with self.assertRaises(urllib.error.HTTPError):  # an answer not seen yet is still computed
+                self.get("/api/home?repo=nowhere")
 
     def test_pages_and_json(self):
         status, kind, body = self.get("/")

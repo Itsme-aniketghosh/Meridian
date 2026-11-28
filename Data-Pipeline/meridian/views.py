@@ -652,14 +652,20 @@ def serve(b, port, site=None):
                 elif url.path.rstrip("/") == "/api/export":
                     args = {k: v[0] for k, v in parse_qs(url.query).items()}
                     with lock:
-                        name, body = export(b, args.get("repo"), args.get("agent", "claude"))
+                        if self.path not in answers:
+                            name, text = export(b, args.get("repo"), args.get("agent", "claude"))
+                            remember(self.path, (text, name))
+                        body, name = answers[self.path]
                     code, kind = 200, "text/markdown; charset=utf-8"
                     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
                 else:
                     with lock:  # one request at a time: see the module docstring
-                        v, as_json = route(b, self.path)
-                        code, body, kind = (200, to_json(v), "application/json; charset=utf-8") if as_json else \
-                            (200, to_html(v), "text/html; charset=utf-8")
+                        if self.path not in answers:
+                            v, as_json = route(b, self.path)
+                            remember(self.path, (to_json(v), "application/json; charset=utf-8") if as_json else
+                                     (to_html(v), "text/html; charset=utf-8"))
+                        body, kind = answers[self.path]
+                        code = 200
             except NotFound as e:
                 code, body, kind = 404, str(e), "text/plain; charset=utf-8"
             except Exception:  # any other failure is a 500, never a dropped connection
@@ -671,6 +677,13 @@ def serve(b, port, site=None):
             log(f"{self.command} {self.path}")
 
     lock = threading.Lock()
+    answers = {}  # path -> (body, kind or filename): the block is read-only, so a path's answer never changes
+
+    def remember(path, answer):
+        if len(answers) >= 2048:  # shortcut: forget everything at a cap, so odd query strings can't grow it unbounded
+            answers.clear()
+        answers[path] = answer
+
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     return srv
