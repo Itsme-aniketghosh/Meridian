@@ -9,3 +9,5 @@ terraform.tfvars
 *.auto.tfvars
 # Local-only overrides, e.g. a local backend for a dry-run plan
 *_override.tf
+# bootstrap.sh's inputs for a fresh project (Model-Deployment/DEPLOY.md): its billing account and emails
+bootstrap-*.tfvars.json
