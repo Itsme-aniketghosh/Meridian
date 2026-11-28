@@ -49,7 +49,8 @@
 .texts { display: grid; gap: 14px; }
 .texts .note .body, .note .body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .note .acts { margin-top: 10px; }
-.c-scope { grid-template-columns: minmax(0, 1fr) 90px 64px; }
+.c-scope { grid-template-columns: minmax(0, 1fr) 150px 80px 56px; }
+.c-scope .status { justify-self: start; }
 .content.single { grid-template-columns: minmax(0, 1fr); }
 .content.single .list-col { max-width: 1040px; }
 

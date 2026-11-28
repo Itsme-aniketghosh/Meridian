@@ -81,6 +81,12 @@ def ugly():
     return db
 
 
+class TeamNames(unittest.TestCase):
+    def test_a_plain_team_is_capitalized_and_a_repo_id_kept_as_written(self):
+        self.assertEqual(G._team("checkout"), "Checkout")
+        self.assertEqual(G._team("django-oscar/django-oscar"), "django-oscar/django-oscar")
+
+
 class Templates(unittest.TestCase):
     """LLM off: every task returns its template, and every template passes the gate (PASS-BARS §5, LLM off)."""
 

@@ -8,7 +8,8 @@ const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}<
 /* ---------- Retirements (staff engineer): every retiring API, and the cross-team work it hides ---------- */
 export function Retirements({ go, params }) {
   const { data: sc, error, loading } = useApi("/api/scopes");
-  const rows = sc ? recs(sec(sc, "Retiring APIs")) : [];
+  const RANK = { STALLED: 0, blocked: 1, moving: 2, done: 3 };   // stalled first, then the most call sites (the API's order)
+  const rows = sc ? recs(sec(sc, "Retiring APIs")).sort((a, b) => (RANK[a.status] ?? 4) - (RANK[b.status] ?? 4)) : [];
   const start = Math.max(0, rows.findIndex((r) => r.repo === params.repo && r.symbol === params.symbol));
   const [i, setI] = useState(start);
   useEffect(() => setI(start), [sc]);
@@ -25,9 +26,10 @@ export function Retirements({ go, params }) {
         <div class="figures"><${Fig} v=${n(rows.length)} l="APIs being retired" /><${Fig} v=${n(total)} l="call sites left" /></div></${Head}>
       <div class="section"><div class="section-h"><h2>APIs</h2><small>Most call sites first · J / K to move · Enter opens the migration</small></div>
         <div class="list">
-          <div class="cols c-scope" aria-hidden="true"><span>API</span><span class="r">Call sites</span><span class="r">Teams</span></div>
+          <div class="cols c-scope" aria-hidden="true"><span>API</span><span>Status</span><span class="r">Call sites</span><span class="r">Teams</span></div>
           ${rows.length ? rows.map((r, idx) => html`<button key=${r.repo + r.symbol} class="row c-scope" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => open(idx)}>
             <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}</span></span>
+            <${Status} s=${r.status} since=${r["stalled teams"] ? `${n(r["stalled teams"])} of ${n(r.teams)}` : ""} />
             <span class="r">${n(r["call sites"])}</span><span class="r muted">${n(r.teams)}</span></button>`) : html`<p class="empty">No retiring API has call sites in this block.</p>`}
         </div></div>
     </div>

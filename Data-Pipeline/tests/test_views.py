@@ -375,7 +375,8 @@ class Home(unittest.TestCase):
     def test_scopes_lists_every_repo_and_symbol(self):
         v = V.route(self.b, "/api/scopes")[0]
         self.assertEqual([(s["title"], s["columns"], s["rows"]) for s in v["sections"]],
-                         [("Retiring APIs", ["repo", "symbol", "call sites", "teams"], [[K.REPO, K.SYMBOL, 13, 6]])])
+                         [("Retiring APIs", ["repo", "symbol", "call sites", "teams", "stalled teams", "status"],
+                           [[K.REPO, K.SYMBOL, 13, 6, 3, "STALLED"]])])  # 3 of 6 stalled: the worst team's status
 
 
 class Export(unittest.TestCase):
