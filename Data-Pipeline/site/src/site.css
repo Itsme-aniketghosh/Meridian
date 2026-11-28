@@ -13,7 +13,7 @@
 .peek-in { min-width: 0; }
 .peek .sub { white-space: normal; }
 .peek .repo-pick, .peek .repo-pick select { width: 100%; }
-.real-tag, .fx-tag { font-size: 11px; font-weight: 500; border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+.real-tag, .fx-tag { font-size: 12px; font-weight: 500; border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
 .real-tag { color: var(--text); border: 1px solid var(--line-2); }
 .fx-tag { color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); }
 .cov summary { cursor: pointer; color: var(--text-3); list-style: none; }
