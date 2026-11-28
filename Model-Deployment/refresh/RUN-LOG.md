@@ -383,3 +383,29 @@ Main untouched: the switch stayed off in git. Branch `integration-nov26` (never 
 **Reviewed (Rachna, Nov 27):** T1–T5 green and testing the right things. Decided: promotion goes through `model.yml` on main, and the job stops at the gate, which also settles D3 (no dispatch from the job). Still unproven: a promotion that moves traffic, and real Slack delivery from the job (tomorrow's canary and webhook). Findings 1 and 2 are fixed in the next PR (§16).
 
 **Open question (Aniket's):** how a refit reaches the registry. Answer: (c) for the expo (show T1/T2 and T5 as the two halves). (b) would put the new block's feature table, real names, in a public repo. (a) is the join after the expo, once the registry versions retrains as `<sha>-<block run_id>`.
+
+## 16. Alert fixes live, webhook on, the first nightly (Nov 27–28)
+
+**#180 (Rachna's findings 1 and 2 from §15):**
+- The retrain subprocess runs without the alert secrets, so `model.gate`'s own ERROR alert can't post from the job. The job's message is the only one.
+- On Cloud Run, a failed attempt that will be retried logs "failed, will retry" (WARNING) and doesn't alert; only the last attempt alerts. Outside Cloud Run every failure alerts.
+- 201 tests. Merged Nov 27.
+
+**Webhook and schedule (Rochan, Nov 27):** `MERIDIAN_SLACK_WEBHOOK` attached to `meridian-refresh`; the daily schedule unpaused (03:00 UTC), applied with the Airflow VM (#191).
+
+**The first nightly, on image `b24a698`** (before #180): execution `meridian-refresh-cfk8j`, 03:00:03–03:06:05 UTC Nov 28, **6 min 2 s**. **PASS.**
+
+| Step | ms | Note |
+|---|---:|---|
+| restore_cache | 17,401 | |
+| update | 179,470 | history 123 s, validate 33 s: block `2191749f1ff8d2ad` |
+| history_pkl, table | 15,549 · 11,924 | |
+| drift | 0 | `retrain = true`: PSI 0.4616 ≥ 0.25 on `la` |
+| push, fallback | 5,946 · 2,704 | |
+| save_cache | 35,211 | |
+| retrain | 0 | "due, switch off ([retrain] enabled = false)" |
+| done | 344,131 | ok |
+
+No Slack from the job: the switch is off and `slack_drift = false` (S6's log-based alert is the drift message).
+
+**#180 deployed (Nov 28):** image `refresh:d808fe5098dd` (main `d808fe5`, `linux/amd64`, digest `9d5ea52a…`, uid 10001) built from a clean checkout of main. Inside the image: `--dry-run` printed every step through `done`, outcome ok. Pushed to `meridian-images`; `meridian-refresh` updated with `--image` only. After: 2 CPUs, 8Gi, 7200 s, 1 retry, env `MERIDIAN_DEPLOY_PROJECT` and `MERIDIAN_SLACK_WEBHOOK`, unchanged. No by-hand run: tonight's nightly is the first on this image.

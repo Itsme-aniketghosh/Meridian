@@ -30,7 +30,7 @@
 | Rules | Fixture per rule; order is topological; ETA error reported | Exact |
 | Stall reasons | GitLab: 57 blocked issues with written reasons; then logged verdicts | No claim below N = 30 |
 | Auditor | Elo simulation with known skill; recompute twice; seeded ε ± 2% over 10,000; `known_at` leak; promotion guard | Ranks right, 100%. Guard: luck promotes a no-better policy 4.0% of the time (was 87%) |
-| Ticket checks | Spark 145 Incomplete, 534 Cannot Reproduce vs Fixed; GitHub needs-info | Beats description length |
+| Ticket checks | Spark 141 Incomplete (not bulk-closed), 534 Cannot Reproduce vs Fixed; GitHub needs-info | Beats description length |
 | Duplicates | Spark Duplicates | Beats title similarity |
 | LLM | LLM off | Every view renders. Met (fault 15) |
 | Router (Jev) | Same problem twice; Jev down; injected failure per agent. Baseline: rules pick | Same pick, 0 calls on rerun. Beats rules on cost at equal pass rate. No model did (rules 29 of 30, $0), so the rules route. Jev down → rules pick (fault 17) |
@@ -47,7 +47,7 @@ Replay each first-parent commit as a push against its parent's map.
 
 | Test | Data | Pass |
 |---|---|---|
-| Push output = map(C) − map(C^) | Django, 500 commits | 0 diffs |
+| Push output = map(C) − map(C^) | Django, 500 commits | 0 diffs. **Design note, not run:** no test or result. `pushcheck.match` pairs sites in line order, not with join's line map, and says to upgrade if this replay differs. What ran instead: the 21 migration commits through the push check (`replay.py`, `test_replay.py`), for alerts per push |
 | P1 vs `git log -S ugettext` after deprecation | Django | Recall 100%, precision ≥ 0.95 |
 | P3 vs same-function fix pairs in 30 days | Spark | Report, hand-check 50 |
 | P5 vs ticket resolved in 14 days | Spark | Report |

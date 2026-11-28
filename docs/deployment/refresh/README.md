@@ -46,9 +46,9 @@ flowchart LR
 
 ## 3. Docs (C8)
 
-- [ ] Spark's Incomplete count: 141 in `03-data.md`, 145 in `05-test.md`. Settle it from the block
-- [ ] `03-data.md`'s schema sketch vs `schema.sql`: align it or mark it a design sketch
-- [ ] "Replay equivalence" in 02 and 05: a test and a result, or mark it a design note
+- [x] Spark's Incomplete count: 141 in `03-data.md`, 145 in `05-test.md`. Settle it from the block. **141** (3,218 of 3,359 bulk-closed, block `c5118b01`); 05 and 06 corrected (Nov 28)
+- [x] `03-data.md`'s schema sketch vs `schema.sql`: align it or mark it a design sketch. Marked a design sketch; `schema.sql` is the contract (Nov 28)
+- [x] "Replay equivalence" in 02 and 05: a test and a result, or mark it a design note. Marked a design note in both (Nov 28)
 
 ## 4. Speed (S10)
 

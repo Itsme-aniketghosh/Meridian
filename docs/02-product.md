@@ -81,7 +81,7 @@ Meridian · 3 notes · nothing blocks this merge
 ## Build order
 
 1. Extract + Join on Django → the 265
-2. Push check P1, P7, P8 + replay equivalence
+2. Push check P1, P7, P8 + replay equivalence (design note: not built, see 05-test)
 3. Spark ticket links → P3, P5, ticket checks
 4. Graph, chains, P4, after the cross-repo check
 5. LLM, gate, diffs

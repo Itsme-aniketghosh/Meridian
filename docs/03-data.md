@@ -44,7 +44,7 @@ Django:
 Spark + Jira (snapshot 2026-10-01):
 - 94.0% of the last 1,000 commits carry a ticket key (Kafka: 62%). 50 of 50 links correct
 - 59,491 tickets, 6,046 open, public REST
-- Incomplete 3,359 (96% bulk-closed → 141 real) · Duplicate 2,828 (2,094 usable) ·
+- Incomplete 3,359 (3,218 bulk-closed → 141 real; block `c5118b01`) · Duplicate 2,828 (2,094 usable) ·
   Cannot Reproduce 534 (513 usable)
 - 1,036 tickets ever had a blocks link. Newest 500: 5% linked, 0 "Blocks", 25% of
   top-level have no description
@@ -67,7 +67,11 @@ GitLab (issues created Jan–Jun 2025):
 
 ## Schema
 
-Append-only. A row is written only on change.
+A design sketch, kept as the first plan. The contract is [`Data-Pipeline/schema.sql`](../Data-Pipeline/schema.sql)
+(v1.3, 30 tables); where the two differ, `schema.sql` wins. All 8 tables below exist there, under other
+column names in places (`chain` is `from_key`/`to_key`; `blocked_by` and `ticket_map` are their own tables, not
+`call_site` columns), next to the 22 the sketch leaves out (commits, tickets, candidates, resolution, the graph).
+`call_site` and the tracking tables are append-only: a row is written only on change.
 
 ```
 run          run_id snapshot_at repo_shas{} config_hash image_digest model_versions{}
