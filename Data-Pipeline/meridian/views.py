@@ -618,8 +618,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 def static(site, path):
     """(code, bytes, content type, headers) for a GET of the website in `site` (a resolved folder). A path that
     leaves the folder is refused; one that names no file gets index.html (the single-page app routes it)."""
-    target = (site / unquote(urlsplit(path).path).lstrip("/")).resolve()
-    if target != site and site not in target.parents:
+    rel = unquote(urlsplit(path).path).lstrip("/")
+    target = (site / rel).resolve()
+    if "\\" in rel or (target != site and site not in target.parents):  # a backslash climbs out on Windows only
         return 403, b"outside the site", "text/plain; charset=utf-8", {}
     if not target.is_file():
         target = site / "index.html"
