@@ -88,7 +88,7 @@ jobs:
       # Phase 3's drift, serve and refresh code needs this environment too (the champion pointer and deploy.toml run in
       # infra.yml)
       - if: matrix.shard == 'deploy'
-        run: python -m flake8 --config ../Data-Pipeline/setup.cfg monitor serve refresh
+        run: python -m flake8 --config ../Data-Pipeline/setup.cfg monitor serve refresh views
         working-directory: Model-Deployment
       - if: matrix.shard == 'deploy'
         run: python -m unittest discover -s tests -t . -p "test_drift.py"
@@ -104,6 +104,9 @@ jobs:
         working-directory: Model-Deployment
       - if: matrix.shard == 'deploy'
         run: python -m unittest discover -s tests -t . -p "test_refresh.py"
+        working-directory: Model-Deployment
+      - if: matrix.shard == 'deploy'
+        run: python -m unittest discover -s tests -t . -p "test_views_start.py"
         working-directory: Model-Deployment
       - if: matrix.shard == 'deploy'
         run: python -m unittest discover -s serve/tests -t .

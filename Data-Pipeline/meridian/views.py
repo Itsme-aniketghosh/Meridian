@@ -16,7 +16,8 @@
 
     --site <dir>          serve the website from <dir> for every path but /api/...: the pages above become JSON only
 
-Built on tests/dashboard.py's pattern: the standard library, no web framework, served on 127.0.0.1 only, GET only.
+Built on tests/dashboard.py's pattern: the standard library, no web framework, GET only. It listens on 127.0.0.1
+unless --host says otherwise (Cloud Run: --host 0.0.0.0, the container's only way in).
 The block is opened read-only and every number comes from KNOWLEDGE-BASE.md's named queries (rows) or from the
 writer's texts, whose numbers the fact gate checked against rows. A view is a dict of sections, and the page and its
 JSON are both rendered from that dict, so a page can't show a number its JSON doesn't have (tests/test_views.py).
@@ -630,7 +631,7 @@ def static(site, path):
     return 200, target.read_bytes(), TYPES.get(target.suffix.lower(), "application/octet-stream"), extra
 
 
-def serve(b, port, site=None):
+def serve(b, port, site=None, host="127.0.0.1"):
     """site: a folder to serve the website from for every path but /api (None: the server-rendered pages)."""
     site = Path(site).resolve() if site else None
 
@@ -685,7 +686,7 @@ def serve(b, port, site=None):
             answers.clear()
         answers[path] = answer
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv = http.server.ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
     return srv
 
@@ -713,7 +714,9 @@ def main(argv=None):
     ap.add_argument("--fixture", action="store_true", help="every view from KNOWLEDGE-BASE.md's fixture acme/shop")
     ap.add_argument("--real-only", action="store_true",
                     help="every view from the real block, even one with no rows there (default: decision 8)")
-    ap.add_argument("--serve", type=int, metavar="PORT", help="serve on http://127.0.0.1:PORT/")
+    ap.add_argument("--serve", type=int, metavar="PORT", help="serve on http://HOST:PORT/")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="with --serve: the address to listen on (Cloud Run: 0.0.0.0)")
     ap.add_argument("--site", type=Path, metavar="DIR",
                     help="with --serve: the website's files, served for every path but /api/ (index.html if none)")
     ap.add_argument("--path", default="/", help="without --serve: print this page's JSON (e.g. /api/tickets)")
@@ -754,8 +757,8 @@ def main(argv=None):
                 raise SystemExit(str(e)) from None
             sys.stdout.write(to_json(v))
             return 0
-        srv = serve(site, a.serve, a.site)
-        log(f"http://127.0.0.1:{a.serve}/ · {'fixture' if a.fixture else 'run ' + a.run_id}")
+        srv = serve(site, a.serve, a.site, a.host)
+        log(f"http://{a.host}:{a.serve}/ · {'fixture' if a.fixture else 'run ' + a.run_id}")
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

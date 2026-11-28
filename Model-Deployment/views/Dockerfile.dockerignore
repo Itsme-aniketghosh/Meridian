@@ -1,0 +1,19 @@
+# For Model-Deployment/views/Dockerfile only (Docker reads <Dockerfile>.dockerignore next to the Dockerfile in place
+# of the repo's .dockerignore). Allowlist: only what the Dockerfile COPYs reaches the build; a new COPY needs a ! line.
+# The block never goes in: start.py copies it from the private bucket at start.
+*
+!Data-Pipeline/site/package.json
+!Data-Pipeline/site/package-lock.json
+!Data-Pipeline/site/index.html
+!Data-Pipeline/site/vite.config.js
+!Data-Pipeline/site/src/
+!Data-Pipeline/site/public/
+!Data-Pipeline/meridian.toml
+!Data-Pipeline/settings.toml
+!Data-Pipeline/schema.sql
+!Data-Pipeline/KNOWLEDGE-BASE.md
+!Data-Pipeline/llm_cache/
+!Data-Pipeline/tests/__init__.py
+!Data-Pipeline/tests/test_kb.py
+!Data-Pipeline/meridian/*.py
+!Model-Deployment/views/start.py
