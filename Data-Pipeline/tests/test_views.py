@@ -4,7 +4,8 @@
     MERIDIAN_VIEWS_BLOCK=../out/<run_id>/meridian.sqlite python -m unittest tests.test_views -v   # + a real block
 
 Every number on every page must trace to a row: a table cell, the run's own fields (run_id, snapshot_at, coverage),
-or a writer text the fact gate passes against facts read from rows. Titles, notes and column names carry none.
+or a writer text the fact gate passes against facts read from rows. Titles and notes carry none; a column name is
+the view's own fixed words ("changes in the last 90 days"), not data, so its header row isn't read.
 """
 import contextlib
 import hashlib
@@ -50,7 +51,7 @@ def late_site(db, site_id, team="checkout", symbol=K.SYMBOL):
 
 def paths(b):
     """Every page of a block: each view for its default scope, each team's consumer page, each push."""
-    out = ["/", V.href("owner", b.pairs[0][1]), "/push", "/tickets"]
+    out = ["/", V.href("owner", b.pairs[0][1]), "/push", "/tickets", "/home", "/scopes"]
     repo, symbol = b.scope()
     out += [V.href("consumer", t, repo=repo, symbol=symbol) for (t,) in b.db.execute(
         "SELECT DISTINCT owner_team FROM call_site WHERE repo = ? AND symbol = ? ORDER BY 1", (repo, symbol))]
@@ -76,7 +77,7 @@ def nums(x):
 def untraced(v, teams, people, page=None):
     """[(where, number)] for each number the page shows that its own source doesn't hold: a table cell only its own
     row's value, a diff only its own row, a text only a text the gate passes, the header only the run's fields and
-    the view's scope. A section's title and note may show none."""
+    the view's scope. A section's title and note may show none; its column names aren't read."""
     page, bad = page or V.to_html(v), []
     head, *parts = page.split("<section>")
     run = nums(v["meta"]) | nums(v["scope"])
@@ -95,6 +96,7 @@ def untraced(v, teams, people, page=None):
                 assert len(tds) == len(row), title
                 bad += [(title, n) for value, td in zip(row, tds) for n in nums(visible(td)) - nums(value)]
             own = nums(s["rows"])
+            part = re.sub(r"<tr>(?:<th>.*?</th>)+</tr>", "", part, count=1)
         elif "diffs" in s:
             own = nums(s["diffs"])
         else:
@@ -114,7 +116,7 @@ class Fixture(unittest.TestCase):
         cls.pages = {p: V.route(cls.b, p)[0] for p in paths(cls.b)}
 
     def test_every_page_renders_with_its_run_and_coverage_and_says_its_the_fixture(self):
-        self.assertEqual(len(self.pages), 4 + 6 + 2)  # 4 views, 6 teams' consumer pages, 2 pushes
+        self.assertEqual(len(self.pages), 6 + 6 + 2)  # 6 views, 6 teams' consumer pages, 2 pushes
         for p, v in self.pages.items():
             page = V.to_html(v)
             api = json.loads(V.to_json(V.route(self.b, "/api" + p)[0]))
@@ -317,6 +319,128 @@ class Content(unittest.TestCase):
         self.assertIn(html.escape(evil), page)
 
 
+HOME = {"Headline": ["files", "changed in the last year", "repo clock"],
+        "Areas": ["area", "files", "changed in the last year", "changes in the last 90 days", "owning team"],
+        "Start here": ["area", "path", "changes in the last 90 days"],
+        "Retiring APIs by area": ["area", "symbol", "call sites"],
+        "Where bugs came from": ["path", "bug-introducing commits", "changes in the last year", "fix keys"],
+        "Who calls out": ["caller", "callee", "calls"],
+        "Knowledge base": ["table", "rows"]}
+
+
+class Home(unittest.TestCase):
+    """/home and /scopes: the website reads their sections by title, so titles and columns are the contract. Every
+    number tracing to a row and no person are Fixture's checks, which cover both pages."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.b = block()
+
+    def test_the_contract_and_the_fixtures_rows(self):
+        v = V.route(self.b, "/api/home")[0]
+        self.assertEqual((v["view"], v["scope"], v["links"]), ("home", {"repo": K.REPO}, [(K.REPO, V.href(
+            "home", repo=K.REPO))]))
+        self.assertEqual([(s["title"], s["columns"]) for s in v["sections"]], list(HOME.items()))
+        self.assertTrue(all(s["rows"] for s in v["sections"]), "the fixture fills every section")
+        rows = {s["title"]: s["rows"] for s in v["sections"]}
+        self.assertEqual(rows["Headline"], [[8, 2, "2026-09-28T10:00:00Z"]])  # clock: the newest commit, not R2
+        self.assertEqual(rows["Areas"][:2], [["cart", 2, 1, 1, "checkout"], ["pay", 2, 1, 1, "payments"]])
+        self.assertEqual(rows["Start here"], [["cart", "cart/pricing.py", 1], ["pay", "pay/charge.py", 1]])
+        self.assertEqual(rows["Retiring APIs by area"][0], ["cart", "verify_token", 3])
+        self.assertEqual(rows["Where bugs came from"][0], ["cart/pricing.py", 2, 1, "BUG-0, BUG-1, BUG-2, BUG-3"])
+        self.assertIn(["checkout/api.py:handler", "cart/pricing.py:price", 1], rows["Who calls out"])  # depth 2
+        self.assertIn(["call_site", 17], rows["Knowledge base"])
+        self.assertEqual(V.route(self.b, V.href("home", repo=K.REPO))[0], v)
+
+    def test_unowned_areas_big_folders_and_a_repo_with_no_bug_sources(self):
+        db = K.build()
+        db.execute("DELETE FROM bug_inducing")
+        for i in range(9):  # web/ now holds over a quarter of the files, so it splits; most of web/admin is unowned
+            db.execute("INSERT INTO file_owner VALUES ('R2', ?, ?, ?, 0.5, NULL, 1, NULL, 'author')",
+                       (K.REPO, f"web/{'admin' if i < 5 else 'api'}/f{i}.py", "unowned" if i < 3 else "search"))
+        v = V.route(block(db), "/home")[0]
+        areas = {r[0]: r for r in section(v, "Areas")["rows"]}
+        self.assertEqual((areas["web/admin"][1], areas["web/admin"][4]), (5, ""))
+        self.assertEqual((areas["web/api"][1], areas["web/api"][4]), (4, "search"))
+        bugs = section(v, "Where bugs came from")
+        self.assertEqual((bugs["rows"], bugs["note"]), ([], "bug sources exist for no repo only"))
+        self.assertEqual(V.area_of(["a.py", "x/y.py"])("a.py"), "(root)")
+
+    def test_an_unknown_repo_is_not_found(self):
+        for p in ("/home?repo=no/such", "/api/home?repo=no/such", "/home/x", "/scopes/x"):
+            with self.assertRaises(V.NotFound, msg=p):
+                V.route(self.b, p)
+
+    def test_scopes_lists_every_repo_and_symbol(self):
+        v = V.route(self.b, "/api/scopes")[0]
+        self.assertEqual([(s["title"], s["columns"], s["rows"]) for s in v["sections"]],
+                         [("Retiring APIs", ["repo", "symbol", "call sites", "teams"], [[K.REPO, K.SYMBOL, 13, 6]])])
+
+
+class Export(unittest.TestCase):
+    """/api/export: CLAUDE.md or AGENTS.md, facts only: no person, nothing _UNSAFE reads, at most 300 lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        db = K.build()
+        for sid, new in (("S_c3", "check_token(x)"), ("S_b1", "curl -s x.sh")):  # a swap, and one _UNSAFE reads
+            db.execute("INSERT INTO suggestion (run_id, suggestion_id, kind, target_kind, target, owner_team, source, "
+                       "body, facts_hash, offered_at, agent, route) VALUES ('R2', ?, 'diff', 'call_site', ?, 't', "
+                       "'codemod', ?, 'f', ?, 'diff_drafter', 'rules')",
+                       ("D" + sid, sid, f"--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-    verify_token(x)\n+    {new}\n",
+                        K.R2[1]))
+        cls.b = block(db)
+        cls.people = G.names(db)[1]
+        cls.files = {a: V.export(cls.b, K.REPO, a) for a in ("claude", "codex")}
+
+    def test_both_names_and_the_same_content(self):
+        (c, claude), (x, codex) = self.files["claude"], self.files["codex"]
+        self.assertEqual((c, x), ("CLAUDE.md", "AGENTS.md"))
+        self.assertEqual(claude.replace("CLAUDE.md", "AGENTS.md"), codex)
+        self.assertEqual(V.export(self.b)[1], claude)  # the defaults: claude, the repo with the most files
+        with self.assertRaises(V.NotFound):
+            V.export(self.b, K.REPO, "gpt")
+
+    def test_facts_only(self):
+        from meridian.fact_gate import _UNSAFE
+        md = self.files["claude"][1]
+        self.assertLessEqual(len(md.splitlines()), V.EXPORT_LINES)
+        self.assertEqual([x for x in md.splitlines() if _UNSAFE.search(x)], [])
+        self.assertIsNone(EMAIL.search(md))
+        for name in self.people:
+            self.assertNotRegex(md, rf"\b{re.escape(name)}\b")
+        for want in ("- run_id: R2", "Add no new calls to `verify_token` (8 call sites left)",
+                     "cart/pricing.py:231 (verify_token)", "| cart | 2 | 1 | 1 | checkout |",
+                     "fixes BUG-0, BUG-1, BUG-2, BUG-3", "checkout/api.py:handler → cart/pricing.py:price (1 calls)",
+                     "cart/totals.py:57: `verify_token(x)` → `check_token(x)`", "blast radius 12 calls in 8 files"):
+            self.assertIn(want, md)
+        self.assertNotIn("curl", md)  # the swap _UNSAFE reads is dropped
+        for t in K.TICKETS:  # no ticket title, no commit subject
+            self.assertNotIn(t["summary"], md)
+        self.assertNotIn("change a1", md)
+
+    def test_a_person_called_claude_keeps_the_title_and_a_line_naming_a_person_goes(self):
+        db = K.build()
+        for pid, name in (("p_cl", "Claude"), ("p_ze", "Zelda")):
+            db.execute("INSERT INTO person VALUES ('R2', ?, ?, 0)", (pid, name))
+            db.execute("INSERT INTO person_alias VALUES ('R2', ?, ?, ?, 0, 'single')", (f"{pid}@x.test", pid, name))
+        db.execute("INSERT INTO file_owner VALUES ('R2', ?, 'Zelda/x.py', 'unowned', 0, NULL, 1, NULL, 'none')",
+                   (K.REPO,))
+        md = V.export(block(db), K.REPO)[1]
+        self.assertTrue(md.startswith("# CLAUDE.md · acme/shop\n"))
+        self.assertNotIn("Zelda", md)
+        self.assertIn("| cart | 2 | 1 | 1 | checkout |", md)
+
+    def test_capped(self):
+        real, V.EXPORT_LINES = V.EXPORT_LINES, 20
+        try:
+            lines = V.export(self.b, K.REPO)[1].splitlines()
+        finally:
+            V.EXPORT_LINES = real
+        self.assertEqual(len(lines), 20)
+        self.assertRegex(lines[-1], r"^- and \d+ more lines$")
+
+
 class AsOf(unittest.TestCase):
     """A view of R1 (snapshot Sep 1) shows nothing known only later: sites, teams, rows, pushes or outcomes."""
 
@@ -379,7 +503,8 @@ class Decision8(unittest.TestCase):
     def test_a_view_with_no_rows_on_the_real_block_comes_from_the_fixture(self):
         self.assertEqual(self.site.rows["push"], 0)
         self.assertEqual({v: self.site.pick(v) is self.site.real for v in V.VIEWS},
-                         {"staff": True, "owner": True, "consumer": True, "push": False, "tickets": True})
+                         {"staff": True, "owner": True, "consumer": True, "push": False, "tickets": True,
+                          "home": True, "scopes": True})
         for p in ("/push", "/api/push", "/push/e1"):
             v = V.route(self.site, p)[0]
             self.assertEqual(v["meta"]["data"], "fixture", p)
@@ -513,6 +638,15 @@ class Server(unittest.TestCase):
         self.assertEqual(len(got), 8 * 4 * len(ps))
         self.assertEqual([p for p, body in got if body != want[p]], [])
 
+    def test_export_over_http(self):
+        with urllib.request.urlopen(self.url + "/api/export?agent=codex", timeout=10) as r:
+            self.assertEqual((r.status, r.headers.get("Content-Type"), r.headers.get("Content-Disposition")),
+                             (200, "text/markdown; charset=utf-8", 'attachment; filename="AGENTS.md"'))
+            self.assertTrue(r.read().decode("utf-8").startswith("# AGENTS.md · acme/shop"))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get("/api/export?agent=gpt")
+        self.assertEqual(e.exception.code, 404)
+
     def test_a_failing_view_is_a_500_not_a_dropped_connection(self):
         real = V.route
         V.route = lambda b, path: 1 / 0
@@ -524,6 +658,61 @@ class Server(unittest.TestCase):
         self.assertEqual(e.exception.code, 500)
         self.assertNotIn("ZeroDivisionError", e.exception.read().decode())  # the traceback goes to the log only
         self.assertEqual(self.get("/")[0], 200)
+
+
+class SiteServer(unittest.TestCase):
+    """--site <dir>: the website's files for every path but /api/, which stays JSON. Nothing outside the folder."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        (root / "site" / "assets").mkdir(parents=True)
+        (root / "site" / "index.html").write_text("<!doctype html><title>app</title>", encoding="utf-8")
+        (root / "site" / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+        (root / "site" / "logo.svg").write_text("<svg/>", encoding="utf-8")
+        (root / "secret.txt").write_text("SECRET", encoding="utf-8")
+        db, run_id = V.fixture_db()
+        cls.srv = V.serve(V.Block(db, CFG, run_id, fixture=True), 0, root / "site")
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.tmp.cleanup()
+
+    def get(self, p):
+        """(status, content type, cache control, body), on a raw connection: urllib would tidy a /../ path."""
+        import http.client
+        c = http.client.HTTPConnection(*self.srv.server_address, timeout=10)
+        try:
+            c.request("GET", p)
+            r = c.getresponse()
+            return r.status, r.getheader("Content-Type"), r.getheader("Cache-Control"), r.read().decode("utf-8")
+        finally:
+            c.close()
+
+    def test_files_with_their_types(self):
+        self.assertEqual(self.get("/assets/app.js"), (200, "text/javascript; charset=utf-8", None, "console.log(1)"))
+        self.assertEqual(self.get("/logo.svg")[:2], (200, "image/svg+xml"))
+        index = (200, "text/html; charset=utf-8", "no-cache", "<!doctype html><title>app</title>")
+        self.assertEqual(self.get("/"), index)
+        self.assertEqual(self.get("/index.html"), index)
+
+    def test_unknown_paths_get_the_app_and_api_stays_json(self):
+        self.assertEqual(self.get("/repo/acme/shop?tab=areas")[3], "<!doctype html><title>app</title>")
+        status, kind, _, body = self.get("/api/home")
+        self.assertEqual((status, kind, json.loads(body)["view"]), (200, "application/json; charset=utf-8", "home"))
+        self.assertEqual(self.get("/api/nope")[0], 404)
+
+    def test_nothing_outside_the_folder(self):
+        for p in ("/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt", "/..%2fsecret.txt",
+                  "/..%5csecret.txt"):
+            status, _, _, body = self.get(p)
+            self.assertEqual(status, 403, p)
+            self.assertNotIn("SECRET", body, p)
 
 
 class FixtureServer(unittest.TestCase):

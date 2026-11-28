@@ -2,7 +2,7 @@
  "jsonl": {
   "blast_radius.jsonl": "590390ffca3de6ee7e40b209530b01f7c097c35a0a0d81ffbe9d4c29c7a58e60",
   "blocked_by.jsonl": "ef05fd248a62dc209e01756adadcfe08327efb2729036a7cd95143c9414c3e29",
-  "bug_inducing.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "bug_inducing.jsonl": "58869fb2326aef797693f64c3d5659226e5085934b4b7cc0c7a3a816e8a5569a",
   "call_edge.jsonl": "27baa693a7c295b5d5b90071a03e8d84ecc415c69e870c4f07f891af30138416",
   "call_site.jsonl": "75d563493288e85ae5153fba8c14e6b5344e3ae93a810b22f49bd2fbf3af1c73",
   "candidate.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -34,7 +34,7 @@
  "sqlite": {
   "blast_radius": "e2532526991cf6bda89badd7ecc3d966f514263d1b225f49f575ac928f110c40",
   "blocked_by": "ee85a205457b58d50c96fa4f31dce48201f7e0ddab079f3ec26fd333e20e7f4b",
-  "bug_inducing": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "bug_inducing": "ff6c7a88acca04ac666daa9d9ebd53390ccdf515bbd68efcf11bb573bafd7ca1",
   "call_edge": "96e55cb3b07dddcbf4d55e4f3afc23188899741298c0f482746f6671b0ad2601",
   "call_site": "5676ef5d703bbbd586a425c8eae90df0e9cf4d58d2bb8387cf9c5170f6b74f19",
   "candidate": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",

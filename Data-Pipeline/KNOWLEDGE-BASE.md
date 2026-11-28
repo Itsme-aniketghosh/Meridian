@@ -298,6 +298,80 @@ FROM ticket_open t JOIN ticket_map m ON m.key = t.key AND m.target_kind = 'call_
 WHERE s.status = 'present' AND s.owner_team NOT IN (SELECT value FROM json_each(t.components)) ORDER BY t.key;
 ```
 
+### Home and the agent file (views.py `/home`, `/api/export`)
+
+A repo's home page and its CLAUDE.md / AGENTS.md. Files are `file_owner`'s rows (the files at the pinned SHA). "Last year" and "last 90 days" count back from the repo's own newest commit, its clock, not the calendar: Django is pinned in 2017. views.py groups the files into areas (top-level folders; one holding over a quarter of the files splits one level deeper).
+
+```sql
+-- name: home_repos
+-- expect: [["acme/shop", 8]]
+SELECT repo, count(*) FROM file_owner GROUP BY repo ORDER BY 2 DESC, 1;
+```
+
+```sql
+-- name: home_clock
+-- params: {"repo": "acme/shop"}
+-- expect: [["2026-09-28T10:00:00Z"]]
+SELECT max(authored_at) FROM git_commit WHERE repo = :repo;
+```
+
+Per file: its owner team, its commits in the last year and in the last 90 days.
+
+```sql
+-- name: home_files
+-- params: {"repo": "acme/shop"}
+-- expect: [["billing/invoice.py", "billing", 0, 0], ["cart/pricing.py", "checkout", 1, 1], ["cart/totals.py", "checkout", 0, 0], ["pay/charge.py", "payments", 1, 1], ["pay/refund.py", "payments", 0, 0], ["search/q.py", "search", 0, 0], ["shared/client.py", "platform", 0, 0], ["ship/label.py", "fulfillment", 0, 0]]
+WITH k AS (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', max(authored_at), '-365 days') AS year_,
+                  strftime('%Y-%m-%dT%H:%M:%SZ', max(authored_at), '-90 days') AS recent
+           FROM git_commit WHERE repo = :repo)
+SELECT o.path, o.owner_team, count(g.sha), coalesce(sum(g.authored_at > k.recent), 0)
+FROM file_owner o JOIN k LEFT JOIN commit_file f ON f.repo = o.repo AND f.path = o.path
+LEFT JOIN git_commit g ON g.repo = f.repo AND g.sha = f.sha AND g.authored_at > k.year_
+WHERE o.repo = :repo GROUP BY o.path, o.owner_team ORDER BY o.path;
+```
+
+Each file looks up its own commits (`ix_commit_file_path`): grouping the repo's commits per path first made SQLite scan every file of the repo for each commit, over 10 minutes on Spark's 27,495 files against 1.2 s this way.
+
+The present call sites of the `asof` repo, every tracked symbol (`asof.symbol` NULL in the views).
+
+```sql
+-- name: home_sites
+-- expect: [["billing/invoice.py", 12, "verify_token", "billing", 0], ["cart/pricing.py", 214, "verify_token", "checkout", 0], ["cart/pricing.py", 231, "verify_token", "checkout", 1], ["cart/totals.py", 57, "verify_token", "checkout", 0], ["pay/charge.py", 5, "verify_token", "payments", 0], ["pay/charge.py", 30, "verify_token", "payments", 0], ["shared/client.py", 40, "verify_token", "platform", 0], ["ship/label.py", 10, "verify_token", "fulfillment", 0]]
+SELECT path, line, symbol, owner_team, in_except FROM site_now WHERE status = 'present' ORDER BY path, line, symbol;
+```
+
+Where bugs came from: SZZ's bug-introducing commits per file, with the file's fix keys. SZZ runs on Spark only.
+
+```sql
+-- name: home_bug_sources
+-- params: {"repo": "acme/shop"}
+-- expect: [["cart/pricing.py", 2, "[\"BUG-0\", \"BUG-1\", \"BUG-2\", \"BUG-3\"]"], ["shared/client.py", 1, "[\"BUG-0\"]"]]
+SELECT b.path, count(DISTINCT b.inducing_sha), coalesce(f.fix_keys, '[]')
+FROM bug_inducing b LEFT JOIN file_bug_fixes f ON f.repo = b.repo AND f.path = b.path
+WHERE b.repo = :repo GROUP BY b.path ORDER BY 2 DESC, 1 LIMIT 20;
+```
+
+Who calls out: the repo's calls of a tracked symbol (depth 1, as `derive_blast_radius` finds them), and the calls of the functions that make those (depth 2), the 14 busiest caller → callee pairs.
+
+```sql
+-- name: home_calls
+-- params: {"repo": "acme/shop"}
+-- expect: [["cart/pricing.py:price", "auth/client.py:AuthClient.verify_token", 2], ["pay/charge.py:charge", "auth/client.py:AuthClient.verify_token", 2], ["billing/invoice.py:bill", "auth/client.py:AuthClient.verify_token", 1], ["cart/totals.py:total", "auth/client.py:AuthClient.verify_token", 1], ["checkout/api.py:handler", "cart/pricing.py:price", 1], ["shared/client.py:get_client", "auth/client.py:AuthClient.verify_token", 1], ["ship/label.py:make_label", "auth/client.py:AuthClient.verify_token", 1], ["ship/label.py:make_label", "shared/client.py:get_client", 1], ["web/views.py:page", "cart/totals.py:total", 1]]
+WITH d AS (SELECT e.* FROM call_edge e JOIN resolution r ON r.repo = e.repo AND r.path = e.caller_path AND r.line = e.line AND r.col = e.col
+           WHERE r.detection = 'ast_resolved' AND e.repo = :repo),
+     fn AS (SELECT DISTINCT repo, caller_path, caller_scope FROM d),
+     e2 AS (SELECT e.* FROM call_edge e JOIN fn ON e.callee_repo = fn.repo AND e.callee_path = fn.caller_path AND e.callee_scope = fn.caller_scope
+            WHERE e.repo = :repo)
+SELECT caller_path || ':' || caller_scope, callee_path || ':' || callee_scope, count(*)
+FROM (SELECT * FROM d UNION SELECT * FROM e2) GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 14;
+```
+
+```sql
+-- name: home_blast
+-- expect: [["verify_token", 8, 12, 8]]
+SELECT b.symbol, b.direct_sites, b.invocations, b.files FROM blast_radius b, asof WHERE b.repo = asof.repo ORDER BY b.symbol;
+```
+
 ### Push check
 
 `:base` is the last nightly map's time. In the fixture, R1 plays the base and R2 the push.
