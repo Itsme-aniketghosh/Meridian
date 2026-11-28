@@ -305,6 +305,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 ## Open items
 
 Known gaps, not rules:
-- Retirements has no status column yet; it needs a per-API status from the API.
-- Team ids are title-cased in generated texts (`.title()` in `Data-Pipeline/meridian/agents.py`); they should render as the id.
-- Long call-site lists are not yet grouped per file.
+- Some chart text is under the 12px floor (axis ticks 10–11px, call-graph labels, treemap subtitles), and some keyboard hints and coverage notes are 11px.
+- Unused CSS from the mockup remains (`.grid-2`, `.grid-3`, `.c-port`, `.tag`, `.impact`, `.expand`, `.card.link`, the `roll` animation).
+
+Closed: Retirements shows each API's status (its worst team's, from `/api/scopes`); repo-style team ids render as written; long call-site lists read one line per file.

@@ -40,7 +40,7 @@ export const fmt = (iso, year = true) => (iso ? new Date(iso.length === 10 ? iso
 export const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 864e5));
 export const short = (t) => (t && t.includes("/") ? t.replace(/\/$/, "").split("/").pop() : t);
 export const isNum = (v) => typeof v === "number";
-export const isPath = (v) => typeof v === "string" && /[/\\]|\.py(:\d+)?$/.test(v) && !/\s/.test(v);
+export const isPath = (v) => typeof v === "string" && (/[/\\]|\.py(:\d+)?$/.test(v) || /^[0-9a-f]{12,40}$/.test(v)) && !/\s/.test(v);   // paths and hex ids: mono, never wrapped
 
 /* ---------- icons and marks ---------- */
 export const Icon = ({ d, size = 16 }) => html`<svg width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.map((p, i) => html`<path key=${i} d=${p} />`)}</svg>`;
@@ -131,13 +131,23 @@ export function Texts({ s }) {
   return html`<div class="texts">${s.texts.map((t, k) => html`<${Note} key=${k} t=${t}
     copy=${html`<${CopyBtn} text=${t.body} id=${"t" + k} label=${t.kind === "draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} copied=${copied} copy=${copy} />`} />`)}</div>`;
 }
-/* a long text (a draft listing hundreds of call sites) shows its start; Copy always takes the whole text */
-const LONG = 600;
+/* a line listing many call sites ("a/b.py:4, a/b.py:18, c.py:2, …") reads as one line per file */
+export function bySite(body) {
+  return body.split("\n").map((line) => {
+    const m = line.match(/^(\s*-\s*)?((?:[^\s,:]+:\d+, ){3,}[^\s,:]+:\d+)$/);
+    if (!m) return line;
+    const files = new Map();
+    for (const tok of m[2].split(", ")) { const i = tok.lastIndexOf(":"); files.set(tok.slice(0, i), [...(files.get(tok.slice(0, i)) || []), tok.slice(i + 1)]); }
+    return [...files].map(([f, ls]) => `${m[1] || ""}${f}: line${ls.length > 1 ? "s" : ""} ${ls.join(", ")}`).join("\n");
+  }).join("\n");
+}
+/* a long text shows its first lines; Copy always takes the text exactly as stored */
+const LINES = 10;
 export function Note({ t, copy }) {
   const [all, setAll] = useState(false);
-  const long = t.body.length > LONG;
+  const lines = bySite(t.body).split("\n"), long = lines.length > LINES;
   return html`<div class="note">
-    <div class="body">${long && !all ? t.body.slice(0, t.body.lastIndexOf(",", LONG) + 1 || LONG) + " …" : t.body}</div>
+    <div class="body">${long && !all ? lines.slice(0, LINES).join("\n") + `\n… and ${lines.length - LINES} more lines` : lines.join("\n")}</div>
     <div class="src">${SOURCE[t.source] || t.source}${t.model ? " · " + t.model : ""}${t.team ? " · " + t.team : ""}</div>
     <div class="acts">${copy}${long ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
 }

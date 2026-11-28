@@ -160,6 +160,12 @@ class Written:
     route: str = ROUTE                                 # who picked the models: 'rules', or 'jev'
 
 
+def _team(t):
+    """A team as a sentence names it: a plain team name capitalized (checkout -> Checkout), a repo id such as
+    django-oscar/django-oscar verbatim (str.title() would print Django-Oscar/Django-Oscar)."""
+    return t if "/" in t else t.title()
+
+
 def _n(count, word, plural=None):
     return f"{count} {word if count == 1 else plural or word + 's'}"
 
@@ -247,7 +253,7 @@ def stall_tasks(db, cfg, run_id, at):
         ranked = policies[pid].rank(x) if pid in policies else sorted(x.facts)
         reasons = [{"reason": A.REASONS[n][0], "evidence": len(x.facts[n])} for n in ranked]
         facts = {"team": x.team, "symbol": x.symbol, "since": x.since, "left": x.left, "reasons": reasons}
-        lines = [f"{x.team.title()} has made no change to its {x.symbol} call sites since {x.since[:10]}, "
+        lines = [f"{_team(x.team)} has made no change to its {x.symbol} call sites since {x.since[:10]}, "
                  f"with {_n(x.left, 'call site')} left."]
         if reasons:
             lines.append("Possible reasons, in the auditor's order:")
@@ -264,7 +270,7 @@ def walk_task(stall, walked):
     """The writer's task for what the graph walkers found past a stalled team's own files (GAPS 17), from a stall_reason
     task and walkers.Walk.facts(). Built by meridian.orchestrator only when the walkers ran; a team note, no row."""
     f = walked["facts"]
-    lines = [f"{f['team'].title()} is stalled. Beyond its own files, the graph was walked through "
+    lines = [f"{_team(f['team'])} is stalled. Beyond its own files, the graph was walked through "
              f"{_join(f['walked'])}."]
     lines += [f"- {a}'s {site} waits on {b}'s {blocker}" for a, site, blocker, b in f["path"]]
     lines += [f"- {team}: {_join(sorted(labels))}" for team, labels in sorted(f["found"].items())]
@@ -294,7 +300,7 @@ def consumer_tasks(db, q, repo, symbol, cut=CUT):
                  "blocked_by": blocked_by, "blocking": blocking}  # files_n: "across 3 files" (decision 5c)
         if cut:
             facts = cut_files(facts)
-        lines = [f"{team.title()}, {_n(left, symbol + ' call site')} remaining."]
+        lines = [f"{_team(team)}, {_n(left, symbol + ' call site')} remaining."]
         for f in facts["files"]:
             fixes = (f", {_n(f['bug_fixes'], 'bug fix', 'bug fixes')} in the last year ({', '.join(f['fix_keys'])})"
                      if f["bug_fixes"] else "")

@@ -399,10 +399,16 @@ def home(b, repo=None):
 
 def scopes(b):
     """Every (repo, symbol) with call sites as of the snapshot, the most sites first: the website's picker."""
-    teams = Counter(p for ps in b.team_pairs.values() for p in ps)
-    rows = [[r, s, n, teams[(r, s)]] for r, s, n in b.pairs]
-    return page(b, "scopes", "Retiring APIs", {}, [table("Retiring APIs", ["repo", "symbol", "call sites", "teams"],
-                                                         rows)])
+    teams, rows = Counter(p for ps in b.team_pairs.values() for p in ps), []
+    for r, s, n in b.pairs:
+        b.scope(r, s)  # owner_teams reads the pair point() aims at
+        st = [t[4] for t in b.rows("owner_teams")[1]]
+        # the API's status is its worst team's, in the owner view's words: one stalled team holds the date
+        word = next((w for k, w in (("stalled", "STALLED"), ("blocked", "blocked"), ("moving", "moving")) if k in st),
+                    "done")
+        rows.append([r, s, n, teams[(r, s)], st.count("stalled"), word])
+    return page(b, "scopes", "Retiring APIs", {}, [table("Retiring APIs", ["repo", "symbol", "call sites", "teams",
+                                                                           "stalled teams", "status"], rows)])
 
 
 AGENT_FILES = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
