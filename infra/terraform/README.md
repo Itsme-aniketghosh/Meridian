@@ -7,7 +7,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Resource | Name in `deploy.toml` | For |
 |---|---|---|
 | Cloud Run service, public, 0–2 instances, 1 CPU, 1 GiB | `services.risk`: `meridian-risk` | S2's endpoint (D1), deployed by S3 |
-| Cloud Run job, plus a daily Cloud Scheduler trigger at 03:00 UTC, created paused | `jobs.refresh`: `meridian-refresh`, `meridian-refresh-daily` | S4 |
+| Cloud Run job, plus a daily Cloud Scheduler trigger at 03:00 UTC, on since Nov 27 | `jobs.refresh`: `meridian-refresh`, `meridian-refresh-daily` | S4 |
 | Three private buckets with uniform access and no soft delete | `buckets`: `<project>-meridian-block`, `-monitor` (D2 reports), `-cache` | S4, S5 |
 | Artifact Registry | `registry.models`: `meridian-models` (phase 2's, adopted, and never deleted by `destroy`); `registry.images`: `meridian-images`, Docker, which keeps the newest 3 of each image | the registry; S3 |
 | Service accounts | `service_accounts`: `meridian-ci` (phase 2's), `-deploy`, `-risk`, `-refresh`, `-scheduler` | below |
@@ -19,7 +19,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
 | Access for the people who deploy and run the refresh job by hand: that job, not the project ([Add or remove a person](#add-or-remove-a-person)) | `refresh_developers` in `terraform.tfvars`, so no email is in git | S4 |
 
-**What each account can do.** Every grant is on the one resource it's needed on, except two that Google grants only per project: the job's metrics writer and the people's log reader:
+**What each account can do.** Every grant is on the one resource it's needed on, except three that have to be per project: the job's metrics writer, the people's log reader, and the Airflow VM's start and stop for Compute Engine's own service agent, which must exist before the VM does ([Airflow](#airflow-the-hosted-pipeline)):
 
 | Account | Can |
 |---|---|
@@ -102,9 +102,9 @@ terraform apply                                 # Nov 19: 4 imported, 46 added, 
 
 They keep the settings they already have, so CI's registry push keeps working through the change. The plan's one change is Terraform's own `deletion_policy` on `meridian-models`, going from `"DELETE"` to `"ABANDON"`; nothing changes in GCP.
 
-A plain `apply` makes all of it at once, and nothing costs money until S2–S4 ship:
+A plain `apply` makes all of it at once. Until S2–S4 ship, only the Airflow VM costs money (about $12 a month, [Cost](#cost)):
 - the service and the job start on Google's placeholder images;
-- the schedule is paused.
+- the schedule is on (`[schedule] paused = false` since Nov 27), so the job runs its placeholder nightly until S4's image is in. Set it to `true` first to keep it off.
 
 To follow the packet's days instead, apply in stages:
 
@@ -121,7 +121,7 @@ terraform apply -target=google_service_account_iam_member.github \
 terraform apply
 ```
 
-To unpause the schedule once S4's image is in, set `schedule.paused = false` in `deploy.toml` and apply.
+The schedule has been on since Nov 27, after integration (`schedule.paused = false` in `deploy.toml`). To pause it, set it to `true` and apply.
 
 ### A fresh project
 
@@ -132,7 +132,9 @@ To unpause the schedule once S4's image is in, set `schedule.paused = false` in 
 
 Nothing is imported there.
 
-One catch: a deleted Workload Identity pool keeps its id for 30 days. To rebuild a torn-down project within that time, either use a new project, or run `gcloud iam workload-identity-pools undelete github --location=global --project <project-id>` and import the pool.
+The first apply can stop once with a permission error at `google_project_iam_member.airflow_window` or at the Airflow VM. Google makes Compute Engine's service agent when the API goes on, and a new grant takes a few minutes to apply. Run `apply` again.
+
+One catch: a deleted Workload Identity pool keeps its id for 30 days. To rebuild a torn-down project within that time, either use a new project, or run `gcloud iam workload-identity-pools undelete github --location=global --project <project-id>` and import the pool. The Airflow VM's custom role is similar: within 7 days of a destroy, `apply` brings it back by itself, but from day 7 to day 37 its id can't be reused, so use a new project then.
 
 ### If the public access is refused
 
@@ -257,24 +259,44 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 
 `airflow.tf`, from `deploy.toml [airflow]`: Data-Pipeline's docker compose on one VM (`e2-standard-2`, a 50 GB data disk), for the full product pipeline (every dataset) and the weekly rebuild. Spark's daily update stays with the refresh job. The full block goes under `[airflow] publish_prefix` in the block bucket, the only place the VM can write, so it never moves the job's `latest.json`.
 
-- **When it runs:** an instance schedule starts it at `window_start` and stops it at `window_stop` (UTC), around the DAGs' schedules in `Data-Pipeline/settings.toml` (a test keeps them inside). The data disk keeps the clone, the caches and `published/` between windows, with a daily snapshot kept `snapshot_days`.
+- **When it runs:** an instance schedule starts it at `window_start` and stops it at `window_stop` (UTC), around the DAGs' schedules in `Data-Pipeline/settings.toml` (a test keeps them inside). The data disk keeps the clone, the caches and `published/` between windows, with a daily snapshot kept `snapshot_days`. Compute Engine's own service agent starts and stops it, with a project role that holds only `compute.instances.start` and `compute.instances.stop`. Google checks that grant when it makes the VM with the schedule attached, so the grant comes first.
 - **No public IP:** outbound goes through Cloud NAT; inbound is SSH from Google's IAP range only. The UI and the API listen on the VM's localhost.
 - **At each start** (`airflow-startup.sh.tftpl`): mount the data disk, install Docker once, check out `[airflow] ref`, write `Data-Pipeline/.env` from Secret Manager, `docker compose up`, unpause the DAGs.
 
-Before the first start, a person adds the two passwords (the VM won't start Airflow without them):
+Before Airflow can start, a person adds the two passwords (the VM's startup won't start Airflow without them). These make random ones that never show on screen or in the shell's history:
 
 ```bash
-printf %s "$ADMIN_PASSWORD" | gcloud secrets versions add MERIDIAN_AIRFLOW_ADMIN_PASSWORD --data-file=-
-printf %s "$DB_PASSWORD" | gcloud secrets versions add MERIDIAN_AIRFLOW_DB_PASSWORD --data-file=-
+openssl rand -hex 24 | tr -d '\n' | gcloud secrets versions add MERIDIAN_AIRFLOW_ADMIN_PASSWORD --data-file=- --project "$P"
+openssl rand -hex 24 | tr -d '\n' | gcloud secrets versions add MERIDIAN_AIRFLOW_DB_PASSWORD --data-file=- --project "$P"
+```
+
+The UI's login is `admin` with the first one: `gcloud secrets versions access latest --secret MERIDIAN_AIRFLOW_ADMIN_PASSWORD --project "$P"`.
+
+The first apply makes both secrets empty, so the VM comes up without Airflow. Add the passwords, then restart it once so its startup runs again:
+- Wait for the first boot to finish: the first command below prints `Finished running startup scripts`.
+- Stop and start it rather than `reset`. A reset is a hard reset, and can leave the first boot's Docker install or clone half done.
+- Outside the window it's already stopped, so only `start` is needed.
+
+```bash
+gcloud compute instances get-serial-port-output meridian-airflow --zone us-east1-b --project "$P" | grep "Finished running startup scripts"
+gcloud compute instances stop meridian-airflow --zone us-east1-b --project "$P"
+gcloud compute instances start meridian-airflow --zone us-east1-b --project "$P"
+```
+
+Turning on Compute Engine (the first apply) also makes Google's `default` network, with SSH and RDP open to the internet. Nothing here uses it (the VM has its own network), so delete it once:
+
+```bash
+gcloud compute firewall-rules delete default-allow-icmp default-allow-internal default-allow-rdp default-allow-ssh --project "$P"
+gcloud compute networks delete default --project "$P"
 ```
 
 Open the UI (people on `airflow_users` in `terraform.tfvars`), while the VM is on, then browse http://localhost:8080:
 
 ```bash
-gcloud compute ssh meridian-airflow --zone us-east1-b --tunnel-through-iap -- -L 8080:localhost:8080
+gcloud compute ssh meridian-airflow --zone us-east1-b --project "$P" --tunnel-through-iap -- -L 8080:localhost:8080
 ```
 
-Start it outside the window: `gcloud compute instances start meridian-airflow --zone us-east1-b` (the schedule still stops it at `window_stop`).
+Start it outside the window: `gcloud compute instances start meridian-airflow --zone us-east1-b --project "$P"` (the schedule still stops it at `window_stop`).
 
 Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API on a public address), and the DAG's publish writes `published/` on the VM; copying the full block to `publish_prefix` is the next step.
 
@@ -282,11 +304,11 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 
 - **Idle costs $0:**
   - the service is billed only while a request runs (`cpu_idle`), so the instance the uptime check keeps warm costs nothing;
-  - the schedule is paused until S4;
   - the buckets and the image repo start empty, and keep no soft-deleted copies;
   - a secret with no value isn't billed.
 - **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
-- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, ~$5 for the rest of the phase**. Stopped, only the disks and snapshots bill. It was added after the first $5 bar was set (signed off Nov 25), and is one reason the bar is now $10.
+- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, about $6 by Dec 8**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
+- **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
 - **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
 - **The budget** covers Nov 17 – Dec 7, not a calendar month.
   - **When:** at $12.50, $22.50 and $25 of use.

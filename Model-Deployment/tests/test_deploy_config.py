@@ -415,10 +415,14 @@ class People(unittest.TestCase):
                                              re.M | re.S)}
 
     def test_project_wide_roles_only_read_logs_or_write_metrics(self):
-        # a project-wide run.developer would let the people on the list change meridian-risk too
-        roles = sorted(re.search(r'role\s*=\s*"([^"]+)"', body).group(1)
-                       for body in self.blocks("google_project_iam_member").values())
+        # a project-wide run.developer would let the people on the list change meridian-risk too. The one other
+        # project-wide grant is the Airflow VM's schedule: start and stop, to Compute Engine's own service agent
+        # (AirflowVm.test_the_schedule_may_only_start_and_stop)
+        grants = self.blocks("google_project_iam_member")
+        window = grants.pop("airflow_window")
+        roles = sorted(re.search(r'role\s*=\s*"([^"]+)"', body).group(1) for body in grants.values())
         self.assertEqual(roles, ["roles/logging.viewer", "roles/monitoring.metricWriter"])
+        self.assertRegex(window, r"role\s*=\s*google_project_iam_custom_role\.airflow_window\.name\n")
 
     def test_people_get_the_job_its_account_the_images_and_the_cache(self):
         on = {"google_cloud_run_v2_job_iam_member": ("roles/run.developer", "google_cloud_run_v2_job.refresh.name"),
@@ -496,8 +500,28 @@ class AirflowVm(unittest.TestCase):
     def test_enough_memory_for_szz(self):
         self.assertIn(self.a["machine_type"], {"e2-standard-2", "e2-standard-4", "e2-highmem-2"})
 
+    def block(self, kind, name):
+        # comments stripped (self.code), so a commented-out line never counts
+        found = re.search(rf'^resource "{kind}" "{name}" \{{\n(.*?)^\}}', self.code, re.M | re.S)
+        self.assertIsNotNone(found, f'airflow.tf has no resource "{kind}" "{name}"')
+        return found.group(1)
+
     def test_people_get_the_vm_not_the_project(self):
-        self.assertNotRegex(self.tf, r'resource "google_project_iam_member"')
+        # airflow.tf's one project-wide grant is the schedule's, to Compute Engine's service agent, never a person
+        self.assertEqual(re.findall(r'^resource "google_project_iam_member" "([^"]+)"', self.tf, re.M),
+                         ["airflow_window"])
+        self.assertRegex(self.block("google_project_iam_member", "airflow_window"),
+                         r'member\s*=\s*"serviceAccount:service-\$\{local\.project_number\}'
+                         r'@compute-system\.iam\.gserviceaccount\.com"\n')
+
+    def test_the_schedule_may_only_start_and_stop(self):
+        # Google checks the service agent's start and stop when it makes a VM with the schedule attached, so the grant
+        # is on the project and the VM waits for it: a grant on the VM could only come after the VM
+        self.assertRegex(self.block("google_project_iam_custom_role", "airflow_window"),
+                         r'permissions\s*=\s*\["compute\.instances\.start", "compute\.instances\.stop"\]\n')
+        self.assertRegex(self.block("google_compute_instance", "airflow"),
+                         r"depends_on\s*=\s*\[[^\]]*\bgoogle_project_iam_member\.airflow_window\b")
+        self.assertNotIn('resource "google_compute_instance_iam_member" "airflow_window"', self.tf)
 
 
 if __name__ == "__main__":
