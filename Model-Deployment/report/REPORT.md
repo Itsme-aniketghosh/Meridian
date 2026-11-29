@@ -138,12 +138,21 @@ pull the last block → restore the cache → anything new? → collect, history
 
 | Message | Sent by | Live status |
 |---|---|---|
-| New model deployed · deploy stopped · rolled back · rollback failed · canary failed | `deploy.yml` → `notify.py` → `alert.py` (#168, #181) | Sent for real in the live session (Nov 28): deploy stopped, canary failed and rolled back, deployed. TODO(S7 notifications): the screenshots into `figures/` |
+| New model deployed · deploy stopped · rolled back · rollback failed · canary failed | `deploy.yml` → `notify.py` → `alert.py` (#168, #181) | Sent for real in the live session (Nov 28): deploy stopped, canary failed and rolled back, deployed (figures 1–3 below) |
 | Retrain triggered: not better, kept / refit passed gate / promoted | the refresh job (#174) | In T1–T3 **logged, not posted** (RUN-LOG §15). `MERIDIAN_SLACK_WEBHOOK` attached Nov 27, and the job's image carries the one-voice and retry fixes since Nov 28 (#180, RUN-LOG §16). With the switch off, the job posts only on a failure, so no message yet. TODO(S4 refresh): one real message, from a by-hand run with the switch on |
-| Drift found: retrain due | Cloud Monitoring's log-based alert on the job's D5 line (#160) | `#meridian-alerts` connected Nov 24 (#171). TODO(S6 monitoring): screenshot of a drift alert in Slack |
+| Drift found: retrain due | Cloud Monitoring's log-based alert on the job's D5 line (#160) | `#meridian-alerts` connected Nov 24 (#171). Fired for real on the nightly refresh of block `2191749f1ff8d2ad` (PSI 0.4616 on `la`; figure 4) |
 | 5xx, p95, `/health`, job failed | Cloud Monitoring (#160) | Same channel. TODO(S6 monitoring): one fired alert, screenshot |
 
 Slack never changes an outcome: the step is `continue-on-error`, a broken webhook is only logged, and anything that looks like an email is replaced with `[removed]` (#168). The job's own drift message is off (`slack_drift = false`), so drift posts once (#178). After T2 and T3, the retrain subprocess runs without the alert secrets, so the gate's own alert doesn't post next to the job's, and on Cloud Run only the last retry alerts (#180).
+
+The messages as Slack showed them (the apps' names only; no person is in any message):
+
+| | |
+|---|---|
+| 1. The planted `wrong-risk` image, stopped at the revision's smoke test (run 46192113243) | ![deploy stopped](figures/s7_deploy_stopped.png) |
+| 2. The planted `slow` image: the canary failed on p95 and rolled back (run 46192460510) | ![canary failed, rolled back](figures/s7_canary_failed.png) |
+| 3. The normal run: 00009-rog serves 100% (run 46192931699) | ![new model deployed](figures/s7_deployed.png) |
+| 4. Drift on the nightly refresh, Cloud Monitoring's alert (block `2191749f1ff8d2ad`) | ![drift found](figures/s7_drift_found.png) |
 
 ## 4. Contracts carried into serving (D1–D5)
 
@@ -295,7 +304,7 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 | Rollback | a planted broken image never takes traffic; the old revision keeps serving | On a PR (dry run, Nov 25): the smoke test stopped it on the runner, nothing pushed (run 45541785353). On main, live (Nov 28): `wrong-risk` stopped at the revision's smoke test with 0% traffic (run 46192113243); `slow` failed the canary and rolled back in 5 s (run 46192460510). The champion answered every `/health` sample | **Met** |
 | Drift | a planted shift crosses the threshold, a clean week doesn't | `test_drift.py`: a planted shift flags, a clean sample doesn't; `--simulate` gives PSI ≥ 3 on `la`, `nf`, `nd`, `ld` | **Met** |
 | Retrain | drift → retrain → "not better" keeps the old model; a better model gets deployed | "Not better, kept": T2. Refit to the gate: T1. A better model: none exists to deploy (§12) | **Half met.** The "better model deployed" half is open (§3.5) |
-| Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | All built and tested against a local Slack stand-in; none captured live yet | **Pending.** TODO(S7 notifications): the four screenshots into `figures/` |
+| Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | Posted for real: new model deployed, deploy stopped, canary failed and rolled back (live session, Nov 28) and drift found (nightly, block `2191749f`); screenshots in §3.6. Retrain triggered: built and tested (#174), logged only in T1–T3, no real post yet | **Met for 3 of 4.** Retrain triggered waits on one by-hand run with the switch on (TODO(S4 refresh), §3.6) |
 | Cost | under $10; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; spend not yet read | **Pending.** TODO(S1 infra), §9 |
 | Refresh speed | new block to monitoring report ≤ 10 min | 7 m 57 s warm with new commits (T1) | **Met** (warm; a cold first run is 1 h 6 min, once) |
 | Retrain speed | drift found to a new champion in the registry ≤ 15 min | Two halves, each measured: drift found to the gate's verdict in the job, 101 s (T1); `model.yml` on main to the registry, 2 m 26 s (T5). Together about 4 min of machine time. Between them a person starts `model.yml` (decided Nov 27, §3.5), so it's never one timed run | **Met in two halves**, with the hand-off between them not timed |
