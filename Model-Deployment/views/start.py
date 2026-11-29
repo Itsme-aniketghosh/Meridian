@@ -1,5 +1,5 @@
 """S9: the views service's start (Cloud Run service meridian-views). Copies the block from the private block bucket,
-then runs phase 2's views on it, read-only, with the website:
+then runs phase 2's views on it, read-only, with the website and the system panel (views/system.py):
 
     MERIDIAN_BLOCK_URI=gs://<project>-meridian-block/blocks/<run_id>/meridian.sqlite MERIDIAN_RUN_ID=<run_id> \
         python /app/Model-Deployment/views/start.py
@@ -67,7 +67,9 @@ def main():
     log(f"block {run_id}: {size / 1e6:.0f} MB from the block bucket in {time.monotonic() - t0:.1f} s")
     os.chdir(APP / "Data-Pipeline")
     argv = [sys.executable, "-m", "meridian.views", "--run-id", run_id, "--db", str(dest),
-            "--serve", env.get("PORT", "8080"), "--host", "0.0.0.0", "--site", str(APP / "site")]
+            "--serve", env.get("PORT", "8080"), "--host", "0.0.0.0", "--site", str(APP / "site"),
+            "--extra", "views.system"]   # /api/system, the system panel: Model-Deployment/ goes on the path for it
+    os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (str(APP / "Model-Deployment"), env.get("PYTHONPATH")) if p)
     os.execv(sys.executable, argv)
 
 

@@ -28,7 +28,9 @@ COPY Data-Pipeline/llm_cache/ Data-Pipeline/llm_cache/
 COPY Data-Pipeline/tests/__init__.py Data-Pipeline/tests/test_kb.py Data-Pipeline/tests/
 COPY Data-Pipeline/meridian/ Data-Pipeline/meridian/
 COPY --from=site /site/dist/ site/
-COPY Model-Deployment/views/start.py Model-Deployment/views/start.py
+# The system panel (/api/system): views/system.py reads deploy.toml through deploy_config.py
+COPY Model-Deployment/deploy.toml Model-Deployment/deploy_config.py Model-Deployment/
+COPY Model-Deployment/views/__init__.py Model-Deployment/views/start.py Model-Deployment/views/system.py Model-Deployment/views/
 
 # Not root: the service only reads its files and writes the block's copy to /tmp
 RUN useradd --system --no-create-home --uid 10001 views
