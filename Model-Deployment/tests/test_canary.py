@@ -67,6 +67,8 @@ class Canary(unittest.TestCase):
         self.assertGreater(int(out["canary_new_via_service"]), 0)
         self.assertLess(int(out["canary_new_via_service"]), int(out["canary_via_service"]))   # a share, not all
         self.assertGreaterEqual(int(out["canary_calls"]), 300)   # 180 s at 1 tick a second, 2 calls a tick
+        self.assertEqual(out["canary_split_checked"], "true")
+        self.assertRegex(out["canary_split_note"], r"^\d+ of \d+ service-URL calls answered by it$")
 
     def test_errors_over_one_percent_fail(self):
         code, out, text = self.run_main(FakeService(canary=lambda n: (500, 100) if n % 25 == 0 else (200, 130)))
@@ -97,6 +99,10 @@ class Canary(unittest.TestCase):
         code, out, text = self.run_main(FakeService(share=0, old_version=NEW))
         self.assertEqual(code, 0, text)
         self.assertIn("can't be told apart", text)
+        # the live session (Nov 28) showed "180 of 180" at a 10% split here: the summary must not count it
+        self.assertEqual(out["canary_split_checked"], "false")
+        self.assertTrue(out["canary_split_note"].startswith("split not checked"), out["canary_split_note"])
+        self.assertNotIn(" of ", out["canary_split_note"].split(":")[0])
 
     def test_a_reply_from_another_model_fails(self):
         fake = FakeService()
@@ -150,6 +156,17 @@ class DeployYml(unittest.TestCase):
         self.assertIn("steps.canary.outputs.moved == 'true'", rollback)
         self.assertIn("steps.canary.outcome == 'failure'", rollback)
         self.assertIn("notify.py canary_failed", self.step("Slack (main)", "Summary"))
+
+    def test_the_summary_takes_the_split_in_words_from_canary_py(self):
+        summary = self.text[self.text.index("- name: Summary"):]
+        self.assertIn("steps.canary.outputs.canary_split_note", summary)
+        self.assertNotIn("service-URL calls answered by it", summary)
+
+    def test_a_canary_rollback_never_says_traffic_moved(self):
+        rollback = self.step("Roll back to the revision that served before (main)", "Slack (main)")
+        self.assertIn("CANARY_FAILED: ${{ steps.canary.outcome == 'failure' }}", rollback)
+        self.assertIn("failed the canary at ${PERCENT}% (traffic never moved to 100%)", rollback)
+        self.assertIn("failed after the move to 100%", rollback)
 
     def test_an_automatic_run_on_a_champion_that_serves_says_so(self):
         self.assertIn("no message: the champion already serves", self.step("Slack (main)", "Summary"))
