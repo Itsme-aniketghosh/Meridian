@@ -261,7 +261,10 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 
 - **When it runs:** an instance schedule starts it at `window_start` and stops it at `window_stop` (UTC), around the DAGs' schedules in `Data-Pipeline/settings.toml` (a test keeps them inside). The data disk keeps the clone, the caches and `published/` between windows, with a daily snapshot kept `snapshot_days`. Compute Engine's own service agent starts and stops it, with a project role that holds only `compute.instances.start` and `compute.instances.stop`. Google checks that grant when it makes the VM with the schedule attached, so the grant comes first.
 - **No public IP:** outbound goes through Cloud NAT; inbound is SSH from Google's IAP range only. The UI and the API listen on the VM's localhost.
-- **At each start** (`airflow-startup.sh.tftpl`): mount the data disk, install Docker once, check out `[airflow] ref`, write `Data-Pipeline/.env` from Secret Manager, `docker compose up`, unpause the DAGs.
+- **At each start** (`airflow-startup.sh.tftpl`): mount the data disk, install Docker once, check out `[airflow] ref`, write `Data-Pipeline/.env` from Secret Manager, `docker compose up`, unpause the daily update DAG.
+  - Git trusts the repo folder on each call (`safe.directory`). After the first start the folder belongs to Airflow's user, and git refuses a repo another user owns; the Nov 29 start stopped there.
+  - **The weekly rebuild is a person's switch.** Its first unpause starts a catch-up run at once, which has nothing to redo until the update has published once. So after the first publish, unpause it once by hand (the database keeps it):
+    `gcloud compute ssh meridian-airflow --zone us-east1-b --project <project> --tunnel-through-iap --command "cd /data/meridian/Data-Pipeline && sudo docker compose exec -T airflow-scheduler airflow dags unpause meridian_rebuild"`
 
 Before Airflow can start, a person adds the two passwords (the VM's startup won't start Airflow without them). These make random ones that never show on screen or in the shell's history:
 

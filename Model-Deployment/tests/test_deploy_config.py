@@ -474,6 +474,18 @@ class AirflowVm(unittest.TestCase):
             dags = tomllib.load(f)["dags"]
         return {name: d["schedule"] for name, d in dags.items() if d.get("schedule")}
 
+    def test_the_start_trusts_its_repo_and_leaves_the_rebuild_to_a_person(self):
+        # Nov 29: AIRFLOW_UID owns the repo after the first start, and git refuses a repo another user owns, so each
+        # git call on it trusts that one folder. The rebuild's first unpause starts a catch-up run at once, with nothing
+        # to redo before the first publish: only the update DAG is unpaused, tried until the scheduler has its row
+        script = (TERRAFORM / "airflow-startup.sh.tftpl").read_text()
+        code = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn('git_repo() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }', code)
+        self.assertEqual(re.findall(r"\bgit (?!clone\b|-c safe\.directory)\S+", code), [])
+        self.assertNotIn("meridian_rebuild", code)
+        self.assertRegex(code, r"if docker compose exec -T airflow-scheduler airflow dags unpause meridian_update "
+                               r">/dev/null 2>&1; then\n")
+
     def test_the_window_holds_every_dag_start(self):
         start, stop = self.minutes(self.a["window_start"]), self.minutes(self.a["window_stop"])
         self.assertEqual(self.a["time_zone"], "Etc/UTC")   # settings.toml's schedules are UTC
