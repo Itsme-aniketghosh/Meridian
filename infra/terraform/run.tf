@@ -2,6 +2,7 @@
 # deploy.yml ships the real images, and Terraform never puts its placeholder back (ignore_changes).
 # MERIDIAN_DEPLOY_PROJECT tells deploy_config.py which project the container runs in (Cloud Run sets no such
 # variable). It's set once at creation; env added later by deploy.yml is left alone, so an apply never drops it.
+# deploy.toml [warm] keeps instances warm at the service level, outside the template, so no new revision.
 
 locals {
   risk    = local.cfg.services.risk
@@ -13,6 +14,11 @@ resource "google_cloud_run_v2_service" "risk" {
   location            = local.region
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
+
+  # The expo's warm instance (deploy.toml [warm]): service-level, so it holds the revision deploys pinned traffic to
+  scaling {
+    min_instance_count = local.cfg.warm.instances
+  }
 
   template {
     service_account                  = google_service_account.sa["risk"].email
