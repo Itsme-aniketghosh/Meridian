@@ -138,7 +138,13 @@ export function Team({ go, params }) {
 
 /* ---------- Check a push (developer): the stored P1–P9 notes, and the model's risk as a ranking ---------- */
 const CHECKS = { P1: "Drift", P2: "Legacy use", P3: "Collision", P4: "New block", P5: "Ticket can move", P6: "Mismatch", P7: "Risky edit", P8: "Bad key", P9: "Defect risk" };
-const EXAMPLES = [["apache/spark", "3d819389819557523f373c192f88a594b665734d", "a validation commit the model was judged on"]];
+/* Three real Spark commits from the model's validation year, high to low (Model-Pipeline/reports/champion/
+   champion_val_scores.csv: 96th, 50th and 10th percentile). The first is deploy.toml's smoke commit */
+const EXAMPLES = [
+  ["apache/spark", "3d819389819557523f373c192f88a594b665734d", "riskier: a later fix traced a bug back to it"],
+  ["apache/spark", "f7d47e83ce524b88939c3d33168c199a136dabb6", "a typical change"],
+  ["apache/spark", "5fff2427ccb8183e66b9ad095ae6376515e993bc", "a one-line change"],
+];
 export function Push({ go, params }) {
   const list = useApi("/api/push");
   const pushes = list.data ? recs(sec(list.data, "Pushes")) : [];

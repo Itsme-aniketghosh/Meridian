@@ -171,6 +171,20 @@ class Workflow(unittest.TestCase):
             views = tomllib.load(f)["services"]["views"]
         self.assertEqual(views["block_object"], f"blocks/{views['run_id']}/meridian.sqlite")
 
+    def test_the_site_is_built_with_the_risk_services_url(self):
+        # Score it calls meridian-risk from the browser: without the URL the site calls /risk, a dev-server proxy
+        risk = self.steps["risk"]
+        self.assertIn("env.ON_MAIN == 'true'", risk["if"])
+        self.assertIn("services.risk.name", self.steps["cfg"]["run"])
+        self.assertIn("exit 1", risk["run"])
+        self.assertLess(self.order.index("risk"), self.order.index("build"))
+        self.assertIn('--build-arg "VITE_RISK_URL=$RISK_URL"', self.steps["build"]["run"])
+        self.assertEqual(self.steps["build"]["env"]["RISK_URL"], "${{ steps.risk.outputs.url }}")
+        dockerfile = (DEPLOY / "views" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertLess(dockerfile.index("ARG VITE_RISK_URL"), dockerfile.index("RUN npm run build"))
+        lib = (REPO / "Data-Pipeline" / "site" / "src" / "lib.js").read_text(encoding="utf-8")
+        self.assertIn("import.meta.env.VITE_RISK_URL", lib)
+
 
 class StartAgrees(unittest.TestCase):
     def test_start_py_reads_the_two_settings_views_yml_sets(self):

@@ -24,7 +24,7 @@
 .cov dl { display: grid; grid-template-columns: max-content auto; gap: 4px 14px; margin: 8px 0 0; padding: 10px 12px; background: var(--pane); border: 1px solid var(--line); border-radius: 8px; }
 .cov dt { color: var(--text-3); }
 .cov dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-.cov dd small { display: block; color: var(--text-3); font-size: 11px; }
+.cov dd small { display: block; color: var(--text-3); font-size: 12px; }
 
 /* loading and failure, in place */
 .state { display: flex; align-items: center; gap: 10px; padding: 28px 0; color: var(--text-3); font-size: 13px; }
@@ -59,7 +59,7 @@
 .repo-pick select { font: 13px var(--sans); color: var(--text); background: var(--pane); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 8px; max-width: 100%; }
 .call-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 4px 0; }
 .btn.sm { padding: 3px 8px; font-size: 12px; }
-.tip .keys { font-size: 11px; white-space: normal; max-width: 32ch; }
+.tip .keys { font-size: 12px; white-space: normal; max-width: 32ch; }
 .kb-note { margin-top: 8px; white-space: normal; }
 .broke { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 28px; }
 .broke li { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; align-content: start; }

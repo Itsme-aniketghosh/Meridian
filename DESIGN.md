@@ -304,8 +304,6 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 
 ## Open items
 
-Known gaps, not rules:
-- Some chart text is under the 12px floor (axis ticks 10–11px, call-graph labels, treemap subtitles), and some keyboard hints and coverage notes are 11px.
-- Unused CSS from the mockup remains (`.grid-2`, `.grid-3`, `.c-port`, `.tag`, `.impact`, `.expand`, `.card.link`, the `roll` animation).
+Known gaps, not rules: none open.
 
-Closed: Retirements shows each API's status (its worst team's, from `/api/scopes`); repo-style team ids render as written; long call-site lists read one line per file.
+Closed: Retirements shows each API's status (its worst team's, from `/api/scopes`); repo-style team ids render as written; long call-site lists read one line per file. Dec 1: every text is at the 12px floor (axis ticks, call-graph labels, treemap subtitles, keyboard hints, coverage notes), and the mockup's unused CSS is gone (`.grid-2`, `.grid-3`, `.c-port`, `.impact`, `.expand`, `.card.link`, the `roll` animation; `.tag` is used by `lib.js`, so it stays).

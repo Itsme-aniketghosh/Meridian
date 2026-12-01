@@ -85,6 +85,9 @@ class Names(unittest.TestCase):
         self.assertEqual((risk["risk"]["min_instances"], risk["risk"]["max_instances"], risk["risk"]["public"]),
                          (0, 2, True))
         self.assertGreater(risk["risk"]["max_request_kb"], 0)
+        # the cap the service enforces is serve/app.py's MAX_BODY: deploy.toml says the same (REPORT §12, Dec 1)
+        app = (Path(__file__).resolve().parents[1] / "serve" / "app.py").read_text(encoding="utf-8")
+        self.assertIn(f"MAX_BODY = {risk['risk']['max_request_kb']} * 1024", app)
         self.assertEqual((drift["psi"], drift["dataset_share"], drift["window_days"]), (0.25, 0.5, 30))
         self.assertEqual((drift["reference"], drift["share_retrains"]), ("latest_year", False))
         self.assertEqual(drift["top_features"], ["la", "nf", "prior_bug_fixes", "nd", "ld"])

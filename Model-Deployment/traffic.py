@@ -5,11 +5,15 @@ deploy.yml asks two things, each as lines for $GITHUB_OUTPUT:
 - serving: the revisions that carry traffic now, by name (a "latest" entry is resolved to the latest ready
   revision), and the one with the most; with --expect, it fails unless that revision carries 100% (or --percent,
   the canary's share)
+- urls: every URL the service answers on, comma-joined (Cloud Run gives a service two: the project-number one and
+  the older hashed one). deploy.yml puts meridian-views' URLs in meridian-risk's MERIDIAN_CORS_ORIGINS, so the
+  website's browser may call /score whichever URL a visitor opened
 
     python Model-Deployment/traffic.py tagged service.json c-85b4684ae336
     python Model-Deployment/traffic.py serving before.json --key previous
     python Model-Deployment/traffic.py serving after.json --key serving --expect meridian-risk-00002-abc
     python Model-Deployment/traffic.py serving canary.json --key canary --expect meridian-risk-00002-abc --percent 10
+    python Model-Deployment/traffic.py urls views.json --key cors_origins
 """
 import argparse
 import json
@@ -49,6 +53,17 @@ def serving(st):
     return shares
 
 
+def urls(service):
+    """The service's URLs, in order, each once: the annotation's list, then status.url."""
+    listed = ((service.get("metadata") or {}).get("annotations") or {}).get("run.googleapis.com/urls") or "[]"
+    try:
+        listed = json.loads(listed)
+    except ValueError:
+        listed = []
+    found = [u for u in [*listed, (service.get("status") or {}).get("url")] if isinstance(u, str) and u]
+    return list(dict.fromkeys(u.rstrip("/") for u in found))
+
+
 def describe(shares):
     return ", ".join(f"{name} {p}%" for name, p in sorted(shares.items(), key=lambda kv: -kv[1])) or "nothing"
 
@@ -64,8 +79,18 @@ def main(argv=None):
     s.add_argument("--key", default="serving", help="the output's name")
     s.add_argument("--expect", help="fail unless this revision carries --percent of traffic")
     s.add_argument("--percent", type=int, default=100, help="the share --expect must carry (default 100)")
+    u = sub.add_parser("urls")
+    u.add_argument("service_json")
+    u.add_argument("--key", default="urls", help="the output's name")
     a = ap.parse_args(argv)
     try:
+        if a.what == "urls":
+            with open(a.service_json, encoding="utf-8") as f:
+                found = urls(json.load(f))
+            if not found:
+                raise TrafficError("the service has no URL yet")
+            print(f"{a.key}={','.join(found)}")
+            return [f"{a.key}={','.join(found)}"]
         st = status(a.service_json)
         if a.what == "tagged":
             name, url, percent = tagged(st, a.tag)
