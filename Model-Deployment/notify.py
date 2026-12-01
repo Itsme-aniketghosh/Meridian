@@ -31,7 +31,7 @@ EVENT = {"deployed": "deployed"}   # meridian.alert's event; settings.toml [aler
 
 def message(kind, a):
     """(subject, lines) for one kind of message, from the parsed arguments."""
-    model = f"model {a.version[:12]}" + (f" (md5 {a.md5})" if a.md5 else "")
+    model = f"{a.what} {a.version[:12]}" + (f" (md5 {a.md5})" if a.md5 else "")
     if kind == "deployed":
         subject = "Meridian: new model deployed"
         lines = [f"{model}{f', val PR-AUC {a.pr_auc}' if a.pr_auc else ''}",
@@ -54,6 +54,9 @@ def message(kind, a):
         lines = [f"{model} failed at: {a.step or 'see the run'}",
                  f"{a.serving or 'the revision that served before'} keeps serving"]
     lines.append(f"run: {a.run_url}")
+    if a.what != "model":   # views.yml: the website's service, not the risk model
+        subject = ("Meridian: new website deployed" if kind == "deployed"
+                   else subject.replace("Meridian: ", "Meridian (website): ", 1))
     return subject, lines
 
 
@@ -87,6 +90,7 @@ def main(argv=None, sender=send):
     ap.add_argument("--health", default="", help="/health's status after a rollback")
     ap.add_argument("--step", default="", help="the step that failed before any traffic moved")
     ap.add_argument("--run-url", required=True, help="the workflow run")
+    ap.add_argument("--what", default="model", help="what was deployed: model (deploy.yml) or site (views.yml)")
     ap.add_argument("--planted", default="", help="a planted test's kind (plant.py): said in the subject")
     ap.add_argument("--github-output", type=Path, help="append slack_sent=<channels>")
     a = ap.parse_args(argv)

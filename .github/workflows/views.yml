@@ -1,0 +1,281 @@
+# The website's deploy (S3 for S9/S11): ship meridian-views, phase 2's views and the S11 site on one block, to Cloud
+# Run, the way deploy.yml ships meridian-risk. Every run builds the image (Model-Deployment/views/Dockerfile, layers
+# cached in the Actions cache, scope "views") and smoke-tests it on the runner on the fixture acme/shop, since the
+# real block never leaves its private bucket. On main it then pushes the image, deploys a revision with no traffic,
+# and smoke-tests that revision through its tag URL on the real block (views_smoke.py: GET /api/home answers 200
+# with deploy.toml [services.views] run_id, GET / is the site, no email in either). Only then does 100% of traffic
+# move to it, and the service's own URL is smoke-tested. If the move or that test fails, traffic goes straight back
+# to the revision that served before (rollback) and the run is red. Slack hears the outcome on main (notify.py).
+#
+# The service itself, its account, its block read and the deploy account's right to deploy it are Terraform's
+# (infra/terraform, [services.views]); this sets only the image and the two settings start.py reads, both from
+# deploy.toml. Triggers: a PR (dry run) and by hand. No automatic deploy yet: the website changes daily until the
+# Dec 2 freeze, and each live deploy is announced.
+name: views
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/views.yml"
+      - "Model-Deployment/views/**"
+      - "Model-Deployment/views_smoke.py"
+      - "Model-Deployment/notify.py"
+      - "Model-Deployment/traffic.py"
+      - "Model-Deployment/deploy.toml"
+      - "Model-Deployment/tests/test_views_deploy.py"
+      - "Data-Pipeline/site/**"
+      - "Data-Pipeline/meridian/views.py"
+  workflow_dispatch:
+    inputs:
+      move_traffic:
+        description: "Move traffic to the new revision after its smoke test (off: stop at the no-traffic revision)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write   # Workload Identity, on main only
+
+concurrency:   # one views deploy at a time; a PR's newer push replaces its older dry run
+  group: views-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  views:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ON_MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      MOVE_TRAFFIC: ${{ github.event.inputs.move_traffic != 'false' }}
+      VERSION: ${{ github.sha }}   # the image is the code: tagged with the commit it was built from
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Tests (views_smoke.py, notify.py, this workflow)
+        run: |
+          python -m pip install --quiet pyyaml==6.0.3 flake8==7.4.1
+          python -m unittest discover -s Model-Deployment/tests -p "test_views_deploy.py" -v
+          python -m flake8 --max-line-length 120 Model-Deployment/views_smoke.py Model-Deployment/notify.py
+
+      - name: Names from deploy.toml (D4)
+        id: cfg
+        run: |
+          get() { python Model-Deployment/deploy_config.py --get "$1"; }
+          {
+            echo "project=$(get gcp.project)"
+            echo "region=$(get gcp.region)"
+            echo "service=$(get services.views.name)"
+            echo "image=$(get derived.images.views)"
+            echo "provider=$(get derived.workload_identity_provider)"
+            echo "deploy_sa=$(get derived.service_accounts.deploy)"
+            echo "run_id=$(get services.views.run_id)"
+            echo "block_uri=gs://$(get buckets.block)/$(get services.views.block_object)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@v2
+        if: env.ON_MAIN == 'true'
+        with:
+          workload_identity_provider: ${{ steps.cfg.outputs.provider }}
+          service_account: ${{ steps.cfg.outputs.deploy_sa }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: env.ON_MAIN == 'true'
+
+      # The site's npm build and the Python layer come from the Actions cache (S10); main writes it, every run reads it
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Build the views image
+        id: build
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}:${{ github.sha }}
+          CACHE_TO: ${{ env.ON_MAIN == 'true' && '--cache-to type=gha,scope=views,mode=max' || '' }}
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          # shellcheck disable=SC2086
+          docker buildx build -f Model-Deployment/views/Dockerfile \
+            --cache-from type=gha,scope=views $CACHE_TO --load --progress=plain \
+            -t "$IMAGE" . 2>&1 | tee "$RUNNER_TEMP/build.log"
+          { echo "build_s=$(( $(date +%s) - start ))"
+            echo "cached_layers=$(grep -cE '^#[0-9]+ CACHED' "$RUNNER_TEMP/build.log" || true)"
+            echo "size_mb=$(( $(docker image inspect --format '{{.Size}}' "$IMAGE") / 1000000 ))"; } >> "$GITHUB_OUTPUT"
+
+      # The image on the runner, on the fixture acme/shop: the real block stays in its bucket. Same views, same site
+      - name: Smoke test, the image on the runner (fixture)
+        id: smoke_local
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}:${{ github.sha }}
+        run: |
+          docker run -d --name views -p 8080:8080 -w /app/Data-Pipeline "$IMAGE" \
+            python -m meridian.views --fixture --serve 8080 --host 0.0.0.0 --site /app/site >/dev/null
+          trap 'echo "--- the container log"; docker logs views 2>&1 | tail -20; docker rm -f views >/dev/null' EXIT
+          python Model-Deployment/views_smoke.py --url http://localhost:8080 --data fixture --wait 2
+
+      - name: Push the image (main)
+        id: push
+        if: env.ON_MAIN == 'true'
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}:${{ github.sha }}
+        run: |
+          gcloud auth configure-docker "${IMAGE%%/*}" --quiet
+          start=$(date +%s)
+          docker push --quiet "$IMAGE"
+          { echo "digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+            echo "push_s=$(( $(date +%s) - start ))"; } >> "$GITHUB_OUTPUT"
+
+      # A new revision with 0% of traffic, reachable only at its tag's URL: the old revision keeps serving. start.py
+      # copies the block before views.py listens, so Cloud Run marks it ready only once the block is in
+      - name: Deploy a revision with no traffic (main)
+        id: revision
+        if: env.ON_MAIN == 'true'
+        env:
+          SERVICE: ${{ steps.cfg.outputs.service }}
+          WHERE: --region=${{ steps.cfg.outputs.region }} --project=${{ steps.cfg.outputs.project }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          RUN_ID: ${{ steps.cfg.outputs.run_id }}
+          BLOCK_URI: ${{ steps.cfg.outputs.block_uri }}
+        run: |
+          tag="s-${VERSION:0:12}"
+          # shellcheck disable=SC2086
+          gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/before.json"
+          python Model-Deployment/traffic.py serving "$RUNNER_TEMP/before.json" --key previous >> "$GITHUB_OUTPUT"
+          start=$(date +%s)
+          # shellcheck disable=SC2086
+          gcloud run deploy "$SERVICE" $WHERE --image "$DIGEST" --no-traffic --tag "$tag" \
+            --update-env-vars "MERIDIAN_RUN_ID=$RUN_ID,MERIDIAN_BLOCK_URI=$BLOCK_URI" --quiet
+          # shellcheck disable=SC2086
+          gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/service.json"
+          python Model-Deployment/traffic.py tagged "$RUNNER_TEMP/service.json" "$tag" >> "$GITHUB_OUTPUT"
+          echo "deploy_s=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test, the revision (main)
+        id: smoke
+        if: env.ON_MAIN == 'true'
+        run: |
+          python Model-Deployment/views_smoke.py --url "${{ steps.revision.outputs.url }}" \
+            --run-id "${{ steps.cfg.outputs.run_id }}" --github-output "$GITHUB_OUTPUT"
+
+      - name: Move traffic to the new revision (main)
+        id: traffic
+        if: env.ON_MAIN == 'true' && env.MOVE_TRAFFIC == 'true'
+        env:
+          SERVICE: ${{ steps.cfg.outputs.service }}
+          WHERE: --region=${{ steps.cfg.outputs.region }} --project=${{ steps.cfg.outputs.project }}
+          REVISION: ${{ steps.revision.outputs.name }}
+        run: |
+          start=$(date +%s)
+          echo "moved=true" >> "$GITHUB_OUTPUT"   # from here on, a failure rolls back
+          # shellcheck disable=SC2086
+          gcloud run services update-traffic "$SERVICE" $WHERE --to-revisions "$REVISION=100" --quiet
+          # shellcheck disable=SC2086
+          gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/after.json"
+          python Model-Deployment/traffic.py serving "$RUNNER_TEMP/after.json" --key serving --expect "$REVISION" \
+            >> "$GITHUB_OUTPUT"
+          echo "move_s=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test, the service (main)
+        id: smoke_live
+        if: steps.traffic.outcome == 'success'
+        run: |
+          python Model-Deployment/views_smoke.py --url "${{ steps.traffic.outputs.url }}" \
+            --run-id "${{ steps.cfg.outputs.run_id }}" --github-output "$GITHUB_OUTPUT" || {
+            echo "::error::the service fails its smoke test after the move to 100%: rolling back to ${{ steps.revision.outputs.previous_revision }}"
+            exit 1; }
+
+      # Rollback: all traffic back, by name, to the revision that served before; the new one stays at 0% for a look
+      - name: Roll back to the revision that served before (main)
+        id: rollback
+        if: always() && steps.traffic.outputs.moved == 'true' && (steps.traffic.outcome == 'failure' || steps.smoke_live.outcome == 'failure')
+        env:
+          SERVICE: ${{ steps.cfg.outputs.service }}
+          WHERE: --region=${{ steps.cfg.outputs.region }} --project=${{ steps.cfg.outputs.project }}
+          PREVIOUS: ${{ steps.revision.outputs.previous_revision }}
+          FAILED: ${{ steps.revision.outputs.name }}
+        run: |
+          if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$FAILED" ]; then
+            echo "::error::no earlier revision to roll back to: $FAILED keeps the traffic. Move it by hand"
+            exit 1
+          fi
+          start=$(date +%s)
+          # shellcheck disable=SC2086
+          gcloud run services update-traffic "$SERVICE" $WHERE --to-revisions "$PREVIOUS=100" --quiet
+          # shellcheck disable=SC2086
+          gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/rolled_back.json"
+          python Model-Deployment/traffic.py serving "$RUNNER_TEMP/rolled_back.json" --key serving --expect "$PREVIOUS" \
+            >> "$GITHUB_OUTPUT"
+          echo "rollback_s=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+          url=$(grep '^url=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)
+          echo "health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$url/api/home")" >> "$GITHUB_OUTPUT"
+          echo "::error::rolled back: $FAILED failed after the move to 100%; $PREVIOUS serves 100% again"
+
+      # One Slack message per run on main: deployed, rolled back, rollback failed, or stopped before any traffic moved
+      - name: Slack (main)
+        id: slack
+        if: always() && env.ON_MAIN == 'true'
+        continue-on-error: true
+        env:
+          MERIDIAN_SLACK_WEBHOOK: ${{ secrets.MERIDIAN_SLACK_WEBHOOK }}
+          REVISION: ${{ steps.revision.outputs.name }}
+          PREVIOUS: ${{ steps.revision.outputs.previous_revision }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          why="${{ steps.traffic.outcome == 'failure' && 'the traffic check' || 'the live smoke test' }}"
+          set -- --what site --version "$VERSION" --revision "$REVISION" --serving "$PREVIOUS" \
+            --run-url "$RUN_URL" --github-output "$GITHUB_OUTPUT"
+          if [ "${{ steps.rollback.outcome }}" = success ]; then
+            python Model-Deployment/notify.py rolled_back "$@" --why "$why" --health "${{ steps.rollback.outputs.health }}"
+          elif [ "${{ steps.rollback.outcome }}" = failure ]; then
+            python Model-Deployment/notify.py rollback_failed "$@" --why "$why"
+          elif [ "${{ steps.traffic.outcome }}" = success ] && [ "${{ steps.smoke_live.outcome }}" = success ]; then
+            python Model-Deployment/notify.py deployed "$@" --url "${{ steps.traffic.outputs.url }}"
+          elif [ "${{ job.status }}" != success ]; then
+            step="${{ (steps.build.outcome == 'failure' && 'Build the views image') || (steps.smoke_local.outcome == 'failure' && 'Smoke test, the image on the runner') || (steps.push.outcome == 'failure' && 'Push the image') || (steps.revision.outcome == 'failure' && 'Deploy a revision with no traffic') || (steps.smoke.outcome == 'failure' && 'Smoke test, the revision') || (steps.traffic.outcome == 'failure' && 'Move traffic (before the move)') || 'an earlier step' }}"
+            python Model-Deployment/notify.py stopped "$@" --step "$step"
+          else
+            echo "no message: a run that stops at the no-traffic revision and passes"
+            echo "slack_sent=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            if [ "$ON_MAIN" != true ]; then
+              echo "### views (dry run: built and smoke-tested on the runner on the fixture; nothing pushed, no revision)"
+            elif [ "${{ steps.rollback.outcome }}" = success ]; then
+              echo "### views: rolled back, the revision that served before serves 100% again"
+            elif [ "${{ steps.rollback.outcome }}" = failure ]; then
+              echo "### views: ROLLBACK FAILED, check the service's traffic by hand"
+            elif [ "${{ steps.traffic.outcome }}" = success ] && [ "${{ steps.smoke_live.outcome }}" = success ]; then
+              echo "### views: the new revision serves 100% of traffic"
+            else
+              echo "### views: a revision with no traffic (traffic not moved)"
+            fi
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Trigger | ${{ github.event_name == 'workflow_dispatch' && 'by hand' || 'a pull request (dry run)' }} |"
+            echo "| Service | \`${{ steps.cfg.outputs.service }}\` in \`${{ steps.cfg.outputs.region }}\`, block \`${{ steps.cfg.outputs.run_id }}\` |"
+            echo "| Image | \`${{ steps.cfg.outputs.image }}:${VERSION:0:12}…\`: built in ${{ steps.build.outputs.build_s }} s (${{ steps.build.outputs.cached_layers }} steps cached), ${{ steps.build.outputs.size_mb }} MB uncompressed |"
+            echo "| Smoke test, on the runner (fixture) | ${{ steps.smoke_local.outcome }} |"
+            if [ "$ON_MAIN" = true ]; then
+              echo "| Pushed | \`${{ steps.push.outputs.digest }}\` in ${{ steps.push.outputs.push_s }} s |"
+              echo "| Revision | \`${{ steps.revision.outputs.name }}\`, deployed in ${{ steps.revision.outputs.deploy_s }} s, at ${{ steps.revision.outputs.url }} |"
+              echo "| Before | ${{ steps.revision.outputs.previous }} |"
+              echo "| Smoke test, the revision | ${{ steps.smoke.outcome }}: /api/home ${{ steps.smoke.outputs.smoke_home_s }} s (block ${{ steps.smoke.outputs.smoke_run_id }}), / ${{ steps.smoke.outputs.smoke_site_s }} s |"
+              echo "| Traffic | ${{ steps.traffic.outcome == 'success' && format('moved in {0} s: {1}', steps.traffic.outputs.move_s, steps.traffic.outputs.serving) || (env.MOVE_TRAFFIC == 'true' && 'not moved' || 'not moved (move_traffic off)') }} |"
+              echo "| Smoke test, the service | ${{ steps.smoke_live.outcome }}: ${{ steps.traffic.outputs.url }} |"
+              echo "| Rollback | ${{ steps.rollback.outcome == 'skipped' && 'not needed' || format('{0} in {1} s: {2}; /api/home {3}', steps.rollback.outcome, steps.rollback.outputs.rollback_s, steps.rollback.outputs.serving, steps.rollback.outputs.health) }} |"
+              echo "| Slack | ${{ steps.slack.outputs.slack_sent || steps.slack.outcome }} |"
+            fi
+            echo "| Outcome | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # D5: one JSON line for Cloud Logging. Versions only, never a person
+          printf '{"severity": "%s", "event": "deploy", "service": "views", "version": "%s", "dry_run": %s, "revision": "%s", "traffic_percent": %s, "rolled_back": %s, "outcome": "%s"}\n' \
+            "$([ '${{ job.status }}' = success ] && echo INFO || echo ERROR)" "$VERSION" \
+            "$([ "$ON_MAIN" = true ] && echo false || echo true)" "${{ steps.revision.outputs.name }}" \
+            "${{ steps.traffic.outcome == 'success' && steps.rollback.outcome != 'success' && '100' || '0' }}" \
+            "${{ steps.rollback.outcome == 'success' }}" "${{ job.status }}"
