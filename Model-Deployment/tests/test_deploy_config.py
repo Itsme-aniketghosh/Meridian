@@ -454,6 +454,57 @@ class People(unittest.TestCase):
                 self.assertTrue(email.endswith("@example.com"), f"{f.name} has an email in it: {email}")
 
 
+class Views(unittest.TestCase):
+    """views.tf, from deploy.toml [services.views]: the website (S9, S11). Public like the endpoint, at most 2
+    instances, running as its own account, which reads only what the site needs. Plus the expo's warm switch."""
+
+    def setUp(self):
+        self.cfg = deploy_config.load(use_env=False)
+        self.v = self.cfg["services"]["views"]
+        # comments stripped, so a commented-out line never counts
+        self.code = {tf.name: "\n".join(line.split("#", 1)[0] for line in tf.read_text().splitlines())
+                     for tf in TERRAFORM.glob("*.tf")}
+        self.blocks = {(kind, name): body for text in self.code.values()
+                       for kind, name, body in re.findall(r'^resource "([^"]+)" "([^"]+)" \{\n(.*?)^\}', text,
+                                                          re.M | re.S)}
+
+    def block(self, file, kind, name):
+        found = re.search(rf'^resource "{kind}" "{name}" \{{\n(.*?)^\}}', self.code[file], re.M | re.S)
+        self.assertIsNotNone(found, f'{file} has no resource "{kind}" "{name}"')
+        return found.group(1)
+
+    def test_public_with_at_most_two_instances_and_deploys_own_the_rest(self):
+        self.assertEqual((self.v["min_instances"], self.v["max_instances"], self.v["public"]), (0, 2, True))
+        self.assertRegex(self.block("views.tf", "google_cloud_run_v2_service_iam_member", "views_public"),
+                         r'member\s*=\s*"allUsers"\n')
+        body = self.block("views.tf", "google_cloud_run_v2_service", "views")
+        self.assertRegex(body, r'service_account\s*=\s*google_service_account\.sa\["views"\]\.email\n')
+        # views.yml's image, its two variables (MERIDIAN_RUN_ID, MERIDIAN_BLOCK_URI) and traffic stay
+        for ignored in ("traffic", "template[0].containers[0].image", "template[0].containers[0].env"):
+            self.assertRegex(body, rf"\n\s*{re.escape(ignored)},\n")
+
+    def test_its_account_reads_only_what_the_site_needs(self):
+        # its block (under blocks/, read by name), the monitor bucket's reports and meridian-risk (the system panel)
+        mine = {name: body for (kind, name), body in self.blocks.items()
+                if re.search(r'member\s*=\s*local\.sa(\.views|\["views"\])\n', body)}
+        self.assertEqual(set(mine), {"views_reads_block", "views_reads_reports", "views_reads_risk"})
+        self.assertTrue(self.v["block_object"].startswith("blocks/"))
+        self.assertIn("/objects/blocks/", mine["views_reads_block"])
+        self.assertRegex(mine["views_reads_block"], r'role\s*=\s*"roles/storage\.objectViewer"\n')
+        self.assertRegex(mine["views_reads_risk"], r'role\s*=\s*"roles/run\.viewer"\n')
+        for body in mine.values():   # never the cache bucket (names, emails)
+            self.assertNotIn('data["cache"]', body)
+
+    def test_one_switch_keeps_both_services_warm_without_a_new_revision(self):
+        # EXPO.md: one warm instance of each from the evening of Dec 7 to Dec 8, 2 PM. Service-level, outside the
+        # template: a template change makes a revision that deploys never send traffic to, so it would warm nothing
+        self.assertIn(self.cfg["warm"]["instances"], (0, 1))
+        for file, name in (("run.tf", "risk"), ("views.tf", "views")):
+            outside = self.block(file, "google_cloud_run_v2_service", name).split("\n  template {", 1)[0]
+            self.assertRegex(outside, r"\n  scaling \{\n\s*min_instance_count\s*=\s*"
+                                      r"local\.cfg\.warm\.instances\n", name)
+
+
 class AirflowVm(unittest.TestCase):
     """airflow.tf and deploy.toml [airflow]: a private VM, on in a window around the DAGs, writing only its folder."""
 
@@ -473,6 +524,18 @@ class AirflowVm(unittest.TestCase):
         with open(REPO / "Data-Pipeline" / "settings.toml", "rb") as f:
             dags = tomllib.load(f)["dags"]
         return {name: d["schedule"] for name, d in dags.items() if d.get("schedule")}
+
+    def test_the_start_trusts_its_repo_and_leaves_the_rebuild_to_a_person(self):
+        # Nov 29: AIRFLOW_UID owns the repo after the first start, and git refuses a repo another user owns, so each
+        # git call on it trusts that one folder. The rebuild's first unpause starts a catch-up run at once, with nothing
+        # to redo before the first publish: only the update DAG is unpaused, tried until the scheduler has its row
+        script = (TERRAFORM / "airflow-startup.sh.tftpl").read_text()
+        code = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn('git_repo() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }', code)
+        self.assertEqual(re.findall(r"\bgit (?!clone\b|-c safe\.directory)\S+", code), [])
+        self.assertNotIn("meridian_rebuild", code)
+        self.assertRegex(code, r"if docker compose exec -T airflow-scheduler airflow dags unpause meridian_update "
+                               r">/dev/null 2>&1; then\n")
 
     def test_the_window_holds_every_dag_start(self):
         start, stop = self.minutes(self.a["window_start"]), self.minutes(self.a["window_stop"])

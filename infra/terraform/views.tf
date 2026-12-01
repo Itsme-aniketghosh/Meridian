@@ -17,6 +17,11 @@ resource "google_cloud_run_v2_service" "views" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = false
 
+  # The expo's warm instance (deploy.toml [warm]): service-level, so it holds the revision deploys pinned traffic to
+  scaling {
+    min_instance_count = local.cfg.warm.instances
+  }
+
   template {
     service_account                  = google_service_account.sa["views"].email
     max_instance_request_concurrency = local.views.concurrency

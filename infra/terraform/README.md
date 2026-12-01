@@ -26,6 +26,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | `meridian-ci` (`model.yml`) | push models to `meridian-models` |
 | `meridian-deploy` (`deploy.yml`) | read the champion from `meridian-models`; read `history.pkl` from `[serve_history]`'s folder only (`history/` in the cache bucket, by an IAM condition), so nothing else there and nothing in the block; push to `meridian-images`; deploy revisions and move traffic on `meridian-risk` and `meridian-refresh`, running as their own accounts |
 | `meridian-risk` (the service runs as it) | no bucket: its champion and `history.pkl` are baked into its image |
+| `meridian-views` (the website runs as it) | read its block under `blocks/` in the block bucket, by name; list and read the monitor bucket's D2 reports and view `meridian-risk` (the system panel); never the cache bucket |
 | `meridian-refresh` (the job runs as it) | read and write the three buckets; push models; read the two secrets; write custom metrics |
 | `meridian-scheduler` | start `meridian-refresh` |
 | The people in `refresh_developers` (S4) | deploy an image to `meridian-refresh`, run it, see and cancel its executions: that job only, never `meridian-risk`. Its deploys run as `meridian-refresh`. Push to `meridian-images`; read the cache bucket, never the block; read the project's logs; add the two secrets' values without being able to read them |
@@ -255,13 +256,30 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **Both SLOs count every request,** the uptime check's `/health` included, as the alerts do.
 - **Cost: $0.** Google doesn't bill dashboards or SLOs. The log-based metrics are custom metrics of a few MiB a month, within the 150 MiB each billing account gets free.
 
+## The website (`meridian-views`)
+
+`views.tf`, from `deploy.toml [services.views]` (S9, S11): `meridian.views` serves the site and its `/api` from one block.
+- **Public, at most 2 instances**, like the endpoint. It starts on Google's placeholder image; `views.yml` ships the real one (a no-traffic revision, a smoke test on the real block, then 100%, or a rollback) and sets `MERIDIAN_RUN_ID` and `MERIDIAN_BLOCK_URI`. Terraform leaves the image, the variables and traffic to it.
+- **Its own account** reads its block (`[services.views] block_object`, under `blocks/`, by name; `start.py` copies it at start), lists and reads the monitor bucket's D2 reports and views `meridian-risk` for the system panel. Nothing in the cache bucket.
+- **CORS for `/score`:** `deploy.yml` reads the website's URLs and sets `MERIDIAN_CORS_ORIGINS` on each new `meridian-risk` revision, so it reaches the live one with the next `deploy.yml` run.
+
+## Warm instances (the expo)
+
+`deploy.toml [warm] instances` keeps that many instances of `meridian-risk` and of `meridian-views` warm (EXPO.md: one each from the evening of Dec 7 to Dec 8, 2 PM).
+- **It's service-level** (`scaling` on each service, outside the template), so it holds whichever revision has the traffic and makes no new revision. The services' own `min_instances` would make a new revision, which deploys never send traffic to, so it would warm nothing.
+- **On** (the evening of Dec 7): set `instances = 1`, then `terraform apply`. **Off** (Dec 8, 2 PM): set it back to 0, then apply.
+- A test allows only 0 or 1.
+
 ## Airflow (the hosted pipeline)
 
 `airflow.tf`, from `deploy.toml [airflow]`: Data-Pipeline's docker compose on one VM (`e2-standard-2`, a 50 GB data disk), for the full product pipeline (every dataset) and the weekly rebuild. Spark's daily update stays with the refresh job. The full block goes under `[airflow] publish_prefix` in the block bucket, the only place the VM can write, so it never moves the job's `latest.json`.
 
 - **When it runs:** an instance schedule starts it at `window_start` and stops it at `window_stop` (UTC), around the DAGs' schedules in `Data-Pipeline/settings.toml` (a test keeps them inside). The data disk keeps the clone, the caches and `published/` between windows, with a daily snapshot kept `snapshot_days`. Compute Engine's own service agent starts and stops it, with a project role that holds only `compute.instances.start` and `compute.instances.stop`. Google checks that grant when it makes the VM with the schedule attached, so the grant comes first.
 - **No public IP:** outbound goes through Cloud NAT; inbound is SSH from Google's IAP range only. The UI and the API listen on the VM's localhost.
-- **At each start** (`airflow-startup.sh.tftpl`): mount the data disk, install Docker once, check out `[airflow] ref`, write `Data-Pipeline/.env` from Secret Manager, `docker compose up`, unpause the DAGs.
+- **At each start** (`airflow-startup.sh.tftpl`): mount the data disk, install Docker once, check out `[airflow] ref`, write `Data-Pipeline/.env` from Secret Manager, `docker compose up`, unpause the daily update DAG.
+  - Git trusts the repo folder on each call (`safe.directory`). After the first start the folder belongs to Airflow's user, and git refuses a repo another user owns; the Nov 29 start stopped there.
+  - **The weekly rebuild is a person's switch.** Its first unpause starts a catch-up run at once, which has nothing to redo until the update has published once. So after the first publish, unpause it once by hand (the database keeps it):
+    `gcloud compute ssh meridian-airflow --zone us-east1-b --project <project> --tunnel-through-iap --command "cd /data/meridian/Data-Pipeline && sudo docker compose exec -T airflow-scheduler airflow dags unpause meridian_rebuild"`
 
 Before Airflow can start, a person adds the two passwords (the VM's startup won't start Airflow without them). These make random ones that never show on screen or in the shell's history:
 
@@ -306,6 +324,8 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
   - the service is billed only while a request runs (`cpu_idle`), so the instance the uptime check keeps warm costs nothing;
   - the buckets and the image repo start empty, and keep no soft-deleted copies;
   - a secret with no value isn't billed.
+- **The website** is billed only while a request runs (`cpu_idle`) and scales to zero, like the endpoint: cents.
+- **The expo's warm instances** ([Warm instances](#warm-instances-the-expo)): one of each service for ~20 hours, at most ~$4 together even at the full rate in `[cost]` (1 vCPU each, 1 + 2 GiB); an idle instance bills less.
 - **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
 - **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, about $6 by Dec 8**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
 - **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.

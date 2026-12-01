@@ -69,13 +69,19 @@ max_p95_ms = 2000       # the canary's p95 latency: PLAN §4's bar, p95 under 2 
 name = "meridian-views"
 run_id = "c5118b019d642a9b"                          # the block the expo shows (EXPO.md)
 block_object = "blocks/c5118b019d642a9b/meridian.sqlite"   # in buckets.block; start.py copies it at start
-min_instances = 0    # scales to zero; Rochan sets 1 for the expo window (EXPO.md)
+min_instances = 0    # scales to zero; the expo's warm instance is [warm], not this (a new revision)
 max_instances = 2    # views.py answers one request at a time (a lock), so more instances, not more concurrency
 cpu = "1"
 memory = "2Gi"       # Cloud Run's disk is memory: the block's copy (~640 MB) plus the views' kept answers
 concurrency = 20
 timeout_s = 60       # an uncached /api/export takes ~0.3 s; the first request on a cold block a few seconds
 public = true        # the expo's visitors; no names out (Data-Pipeline/tests/test_views_no_names.py)
+
+[warm]   # The expo (EXPO.md): 1 from the evening of Dec 7 to Dec 8, 2 PM, then 0 again; apply after each change. Cloud
+# Run keeps this many instances of meridian-risk and of meridian-views warm, at the service level (run.tf, views.tf),
+# for whichever revision has the traffic. A template min_instances change would make a new revision that deploys
+# never send traffic to, so it would warm nothing
+instances = 0
 
 [jobs.refresh]   # S4
 name = "meridian-refresh"
