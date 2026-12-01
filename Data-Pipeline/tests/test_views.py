@@ -816,5 +816,35 @@ class RealBlock(unittest.TestCase):
             self.assertFalse(any(n.search(text) for n in names), f"a person's name on {p}")
 
 
+class Extra(unittest.TestCase):
+    """--extra: a deployment's own JSON routes (the system panel) next to the views, read without the block."""
+
+    def test_an_extra_route_answers_json_and_the_views_still_do(self):
+        db, run_id = V.fixture_db()
+        b, calls = V.Block(db, CFG, run_id), []
+        srv = V.serve(b, 0, extra={"/api/system": lambda: calls.append(1) or {"model": {"version": "v1"}}})
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            for p in ("/api/system", "/api/system/"):
+                with urllib.request.urlopen(url + p, timeout=10) as r:
+                    self.assertEqual(r.headers["Content-Type"], "application/json; charset=utf-8")
+                    self.assertEqual(json.loads(r.read()), {"model": {"version": "v1"}})
+            self.assertEqual(len(calls), 2)   # asked each time: the route keeps its own answers, not serve()
+            with urllib.request.urlopen(url + "/api/tickets", timeout=10) as r:
+                self.assertEqual(r.status, 200)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            db.close()
+
+    def test_main_loads_the_module_routes(self):
+        with mock.patch.object(V, "serve", side_effect=RuntimeError("stop")) as serve, \
+                mock.patch.object(V.importlib, "import_module", return_value=mock.Mock(ROUTES={"/x": dict})):
+            with self.assertRaises(RuntimeError):
+                V.main(["--fixture", "--serve", "0", "--extra", "some.module"])
+        self.assertEqual(serve.call_args[0][4], {"/x": dict})
+
+
 if __name__ == "__main__":
     unittest.main()

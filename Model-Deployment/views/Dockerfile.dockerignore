@@ -16,4 +16,8 @@
 !Data-Pipeline/tests/__init__.py
 !Data-Pipeline/tests/test_kb.py
 !Data-Pipeline/meridian/*.py
+!Model-Deployment/views/__init__.py
 !Model-Deployment/views/start.py
+!Model-Deployment/views/system.py
+!Model-Deployment/deploy.toml
+!Model-Deployment/deploy_config.py

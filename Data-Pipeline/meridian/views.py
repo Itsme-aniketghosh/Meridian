@@ -40,6 +40,7 @@ server answers one request at a time (a lock): parallel requests would re-aim ea
 import argparse
 import html
 import http.server
+import importlib
 import json
 from collections import Counter
 import sqlite3
@@ -637,8 +638,11 @@ def static(site, path):
     return 200, target.read_bytes(), TYPES.get(target.suffix.lower(), "application/octet-stream"), extra
 
 
-def serve(b, port, site=None, host="127.0.0.1"):
-    """site: a folder to serve the website from for every path but /api (None: the server-rendered pages)."""
+def serve(b, port, site=None, host="127.0.0.1", extra=None):
+    """site: a folder to serve the website from for every path but /api (None: the server-rendered pages).
+    extra: {path: function() -> dict}, JSON answers that don't read the block (no lock, not kept here): the
+    deployment's system panel (Model-Deployment/views/system.py, through --extra)."""
+    extra = extra or {}
     site = Path(site).resolve() if site else None
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -655,7 +659,10 @@ def serve(b, port, site=None, host="127.0.0.1"):
         def do_GET(self):
             url, headers = urlsplit(self.path), {}
             try:
-                if site and url.path != "/api" and not url.path.startswith("/api/"):  # no block read: no lock
+                if url.path.rstrip("/") in extra:  # no block read: no lock
+                    code, body = 200, to_json(extra[url.path.rstrip("/")]())
+                    kind, headers = "application/json; charset=utf-8", {"Cache-Control": "no-cache"}
+                elif site and url.path != "/api" and not url.path.startswith("/api/"):  # no block read: no lock
                     code, body, kind, headers = static(site, self.path)
                 elif url.path.rstrip("/") == "/api/export":
                     args = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -721,6 +728,8 @@ def main(argv=None):
     ap.add_argument("--real-only", action="store_true",
                     help="every view from the real block, even one with no rows there (default: decision 8)")
     ap.add_argument("--serve", type=int, metavar="PORT", help="serve on http://HOST:PORT/")
+    ap.add_argument("--extra", metavar="MODULE", help="with --serve: also answer MODULE.ROUTES, {path: function}, as "
+                    "JSON (Cloud Run: views.system, the system panel)")
     ap.add_argument("--host", default="127.0.0.1",
                     help="with --serve: the address to listen on (Cloud Run: 0.0.0.0)")
     ap.add_argument("--site", type=Path, metavar="DIR",
@@ -763,7 +772,8 @@ def main(argv=None):
                 raise SystemExit(str(e)) from None
             sys.stdout.write(to_json(v))
             return 0
-        srv = serve(site, a.serve, a.site, a.host)
+        extra = importlib.import_module(a.extra).ROUTES if a.extra else None
+        srv = serve(site, a.serve, a.site, a.host, extra)
         log(f"http://{a.host}:{a.serve}/ · {'fixture' if a.fixture else 'run ' + a.run_id}")
         try:
             srv.serve_forever()

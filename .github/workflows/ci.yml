@@ -109,6 +109,9 @@ jobs:
         run: python -m unittest discover -s tests -t . -p "test_views_start.py"
         working-directory: Model-Deployment
       - if: matrix.shard == 'deploy'
+        run: python -m unittest discover -s tests -t . -p "test_system.py"
+        working-directory: Model-Deployment
+      - if: matrix.shard == 'deploy'
         run: python -m unittest discover -s serve/tests -t .
         working-directory: Model-Deployment
 

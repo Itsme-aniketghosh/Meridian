@@ -1,0 +1,140 @@
+"""The website's system panel (PLAN §16, "The system, live"): GET /api/system on meridian-views, as JSON.
+
+    the model in production   meridian-risk's own /health: the version and md5 it serves
+    the deploys               meridian-risk's revisions: when, the champion (c-) or planted test (p-) tag, traffic now
+    drift and retrain         the last D2 reports in the monitor bucket: retrain or not, and why
+    links                     Cloud Monitoring's dashboards, the risk service
+
+Read live from GCP with the service's own token (the metadata server; the standard library only), and kept for
+TTL_S, so a crowd at the expo costs a few API calls a minute. One source failing shows as an error on its own
+section: the rest still answers.
+
+No names: every field is copied by name from what these sources say (an allowlist). Cloud Run's service carries its
+creator's and last modifier's emails; they are never read. D2 reports hold numbers and thresholds only.
+
+Served by views.py through --extra views.system (ROUTES); views/start.py passes it on Cloud Run.
+"""
+import json
+import os
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+HERE = Path(__file__).resolve().parents[1]   # Model-Deployment/
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import deploy_config  # noqa: E402
+
+TTL_S = 60
+N_REPORTS = 5
+N_DEPLOYS = 8
+TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+D2_FIELDS = ("run_id", "at", "retrain", "why", "simulated", "n_new")
+
+
+def token():
+    req = urllib.request.Request(TOKEN_URL, headers={"Metadata-Flavor": "Google"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)["access_token"]
+
+
+def get_json(url, auth=True):
+    headers = {"Authorization": f"Bearer {token()}"} if auth else {}
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as r:
+        return json.load(r)
+
+
+# ---- the pure parts: what a source says -> what the panel shows ----
+
+def d2_summary(r):
+    """One D2 report as the panel shows it: the decision, and each signal's flag, number and why."""
+    out = {k: r.get(k) for k in D2_FIELDS}
+    drift, decay = r.get("drift") or {}, r.get("decay") or {}
+    top = ((r.get("thresholds") or {}).get("drift") or {}).get("top_features") or []
+    psi = drift.get("psi") or {}
+    window = drift.get("window") or {}
+    out["drift"] = {"flag": drift.get("flag"), "why": drift.get("why"),
+                    "psi_top": {f: psi[f] for f in top if isinstance(psi.get(f), (int, float))},
+                    "window": {k: window.get(k) for k in ("current_from", "current_to", "reference", "days")}}
+    out["decay"] = {k: decay.get(k) for k in ("flag", "why", "window", "pr_auc", "lines_x_files", "positives")}
+    return out
+
+
+def deploys(service, revisions):
+    """meridian-risk's revisions, newest first: name, created, its tag (c-<version>: a champion; p-: a planted test),
+    and its share of traffic now."""
+    traffic = {}
+    for t in service.get("trafficStatuses") or service.get("traffic") or ():
+        name = t.get("revision") or (service.get("latestReadyRevision", "").rsplit("/", 1)[-1]
+                                     if t.get("type") == "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST" else None)
+        if name:
+            row = traffic.setdefault(name, {"percent": 0, "tags": []})
+            row["percent"] += t.get("percent") or 0
+            if t.get("tag"):
+                row["tags"].append(t["tag"])
+    out = []
+    for rev in revisions:
+        name = rev.get("name", "").rsplit("/", 1)[-1]
+        tags = traffic.get(name, {}).get("tags", [])
+        kind = ("planted test" if any(t.startswith("p-") for t in tags) else
+                "champion" if any(t.startswith("c-") for t in tags) else None)
+        out.append({"revision": name, "created": rev.get("createTime"), "tags": sorted(tags), "kind": kind,
+                    "traffic_percent": traffic.get(name, {}).get("percent", 0)})
+    out.sort(key=lambda d: d["created"] or "", reverse=True)
+    return out[:N_DEPLOYS]
+
+
+def newest_reports(listing):
+    """The newest N_REPORTS D2 report objects under reports/ (by when each was written)."""
+    items = [o for o in listing.get("items", ()) if o.get("name", "").endswith(".json")]
+    items.sort(key=lambda o: o.get("updated", ""), reverse=True)
+    return [o["name"] for o in items[:N_REPORTS]]
+
+
+# ---- the live part ----
+
+def build(cfg, get=get_json):
+    p, region = cfg["gcp"]["project"], cfg["gcp"]["region"]
+    risk_name = cfg["services"]["risk"]["name"]
+    out = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "errors": {},
+           "links": {"monitoring": f"https://console.cloud.google.com/monitoring/dashboards?project={p}"}}
+    run = f"https://run.googleapis.com/v2/projects/{p}/locations/{region}/services/{risk_name}"
+    try:
+        service = get(run)
+        out["links"]["risk"] = service.get("uri")
+        out["deploys"] = deploys(service, get(run + "/revisions?pageSize=50").get("revisions", []))
+        if service.get("uri"):
+            health = get(service["uri"] + "/health", auth=False)
+            out["model"] = {k: (health.get("model") or {}).get(k) for k in ("version", "md5")}
+    except Exception as e:  # one source failing is that section's error, never the panel's
+        out["errors"]["deploys"] = f"{type(e).__name__}: {e}"[:300]
+    bucket = cfg["buckets"]["monitor"]
+    gcs = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"
+    try:
+        names = newest_reports(get(f"{gcs}?prefix=reports/&fields=items(name,updated)"))
+        out["reports"] = [d2_summary(get(f"{gcs}/{quote(n, safe='')}?alt=media")) for n in names]
+    except Exception as e:
+        out["errors"]["reports"] = f"{type(e).__name__}: {e}"[:300]
+    return out
+
+
+_lock, _kept = threading.Lock(), {"at": 0.0, "value": None}
+
+
+def system():
+    with _lock:
+        if _kept["value"] is None or time.monotonic() - _kept["at"] > TTL_S:
+            _kept["value"] = build(deploy_config.load())
+            _kept["at"] = time.monotonic()
+        return _kept["value"]
+
+
+ROUTES = {"/api/system": system}
+
+if __name__ == "__main__":  # print the panel's JSON with your own credentials' token is not supported: Cloud Run only
+    print(json.dumps(build(deploy_config.load()), indent=1) if os.environ.get("K_SERVICE") else
+          "runs on Cloud Run (the metadata server's token); tests/test_system.py covers it offline")

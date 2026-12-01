@@ -70,12 +70,15 @@ class Main(unittest.TestCase):
                 mock.patch.object(S, "fetch", return_value=1) as fetch, \
                 mock.patch.object(S.os, "chdir"), mock.patch.object(S.os, "execv") as execv:
             S.main()
+            pythonpath = S.os.environ["PYTHONPATH"].split(S.os.pathsep)
         fetch.assert_called_once()
         argv = execv.call_args[0][1]
         self.assertEqual(argv[1:5], ["-m", "meridian.views", "--run-id", "r"])
         for flag, value in (("--serve", "9000"), ("--host", "0.0.0.0"), ("--db", str(Path(d) / "m.sqlite"))):
             self.assertEqual(argv[argv.index(flag) + 1], value)
         self.assertIn("--site", argv)
+        self.assertEqual(argv[argv.index("--extra") + 1], "views.system")   # /api/system, the panel
+        self.assertTrue(pythonpath[0].endswith("Model-Deployment"))
 
 
 if __name__ == "__main__":
