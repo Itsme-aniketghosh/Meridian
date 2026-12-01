@@ -1,6 +1,8 @@
 """The system panel's data (views/system.py, GET /api/system): offline, every GCP answer faked."""
+import io
 import json
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
 import deploy_config
@@ -84,14 +86,52 @@ class Build(unittest.TestCase):
         for leak in ("creator", "lastModifier", "unknown_field", "paired"):
             self.assertNotIn(leak, text)
 
+    def build_logged(self, over):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            out = S.build(CFG, get=fake(answers(**over)))
+        return out, err.getvalue()
+
     def test_one_source_down_leaves_the_rest(self):
-        out = S.build(CFG, get=fake(answers(**{RUN: PermissionError("403 run.services.get")})))
-        self.assertIn("403", out["errors"]["deploys"])
+        out, log = self.build_logged({RUN: PermissionError("403 run.services.get")})
+        self.assertEqual(out["errors"], {"deploys": "unavailable", "model": "unavailable"})   # no URL, no /health
         self.assertNotIn("deploys", out)
         self.assertEqual(len(out["reports"]), 2)
-        out = S.build(CFG, get=fake(answers(**{GCS + "?prefix=reports/": OSError("bucket gone")})))
-        self.assertIn("bucket gone", out["errors"]["reports"])
+        self.assertIn("403", log)   # the why is in the log, not on the public page
+        out, log = self.build_logged({GCS + "?prefix=reports/": OSError("bucket gone")})
+        self.assertEqual(out["errors"], {"reports": "unavailable"})
+        self.assertIn("bucket gone", log)
         self.assertEqual(out["model"]["version"], "85b4684")
+
+    def test_a_slow_health_hides_only_the_model(self):
+        out, log = self.build_logged({URI + "/health": TimeoutError("timed out")})
+        self.assertEqual(out["errors"], {"model": "unavailable"})
+        self.assertNotIn("model", out)
+        self.assertEqual(len(out["deploys"]), 3)
+        self.assertEqual(json.loads(log.splitlines()[0])["section"], "model")
+
+    def test_no_error_detail_reaches_the_page(self):
+        out, _ = self.build_logged({RUN: PermissionError(f"403 on {RUN}"), GCS + "?prefix=reports/": OSError(GCS)})
+        text = json.dumps(out)
+        self.assertNotIn(CFG["buckets"]["monitor"], text)
+        self.assertNotIn("403", text)
+
+
+class Token(unittest.TestCase):
+    def test_the_token_is_kept_until_a_minute_before_it_expires(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value = io.BytesIO(b'{"access_token": "t1", "expires_in": 3599}')
+        now = [1000.0]
+        with mock.patch.object(S, "_token", {"value": None, "until": 0.0}), \
+                mock.patch.object(S.urllib.request, "urlopen", return_value=reply) as opened:
+            self.assertEqual(S.token(clock=lambda: now[0]), "t1")
+            now[0] += 3000
+            self.assertEqual(S.token(clock=lambda: now[0]), "t1")
+            self.assertEqual(opened.call_count, 1)
+            now[0] += 600   # past expires_in - 60
+            reply.__enter__.return_value = io.BytesIO(b'{"access_token": "t2", "expires_in": 3599}')
+            self.assertEqual(S.token(clock=lambda: now[0]), "t2")
+            self.assertEqual(opened.call_count, 2)
 
 
 class Kept(unittest.TestCase):

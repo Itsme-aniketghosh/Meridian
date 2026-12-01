@@ -43,7 +43,7 @@ cpu = "1"
 memory = "1Gi"
 concurrency = 20
 timeout_s = 30
-max_request_kb = 1024   # S2 refuses a bigger body (PLAN §4's request size cap)
+max_request_kb = 256    # S2 refuses a bigger body (PLAN §4's request size cap): serve/app.py MAX_BODY, kept equal by a test
 public = true        # graders call it; no names out (PLAN §4)
 
 [speed]   # S10 (PLAN §6): deploy.yml warns, and its summary reports, against these
@@ -123,6 +123,7 @@ paused = false       # on since Nov 27: integration passed (T1-T5, Nov 26-27). t
 ci = "meridian-ci"                 # phase 2: model.yml's registry push
 deploy = "meridian-deploy"         # deploy.yml: push images, deploy revisions, move traffic
 risk = "meridian-risk"             # the service runs as this
+views = "meridian-views"           # the website's service runs as this (infra/terraform/views.tf)
 refresh = "meridian-refresh"       # the job runs as this
 scheduler = "meridian-scheduler"   # Cloud Scheduler starts the job as this
 airflow = "meridian-airflow"       # the Airflow VM runs as this ([airflow])

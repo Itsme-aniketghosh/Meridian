@@ -125,6 +125,7 @@ jobs:
             echo "build_bar_s=$(get speed.build_s)"
             echo "serving_bar_s=$(get speed.serving_s)"
             echo "service=$(get services.risk.name)"
+            echo "views_service=$(get services.views.name)"
             echo "image=$(get derived.images.risk)"
             echo "provider=$(get derived.workload_identity_provider)"
             echo "deploy_sa=$(get derived.service_accounts.deploy)"
@@ -290,15 +291,29 @@ jobs:
           WHERE: --region=${{ steps.cfg.outputs.region }} --project=${{ steps.cfg.outputs.project }}
           DIGEST: ${{ steps.push.outputs.digest }}
           VERSION: ${{ steps.champion.outputs.version }}
+          VIEWS: ${{ steps.cfg.outputs.views_service }}
         run: |
           tag="${TAG_PREFIX:-c}-${VERSION:0:12}"   # p-: a planted test's revision, so the champion's c- tag stays put
+          # S11: the website calls /score from the browser, so its URLs (both of them) go in MERIDIAN_CORS_ORIGINS,
+          # read from meridian-views itself. No website yet: the env is left as it is. "^|^" makes | gcloud's
+          # separator, since the list itself has commas
+          cors=()
+          # shellcheck disable=SC2086
+          if gcloud run services describe "$VIEWS" $WHERE --format=json > "$RUNNER_TEMP/views.json" 2>/dev/null &&
+             python Model-Deployment/traffic.py urls "$RUNNER_TEMP/views.json" --key cors_origins >> "$GITHUB_OUTPUT"; then
+            origins=$(grep '^cors_origins=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)
+            cors=(--update-env-vars "^|^MERIDIAN_CORS_ORIGINS=$origins")
+            echo "CORS: the website's origins may call /score: $origins"
+          else
+            echo "::warning::no $VIEWS service to read: MERIDIAN_CORS_ORIGINS left as it is, so the website's Score it is refused"
+          fi
           # what serves now, before the deploy: the revision a failed move goes back to (rollback, Nov 23)
           # shellcheck disable=SC2086
           gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/before.json"
           python Model-Deployment/traffic.py serving "$RUNNER_TEMP/before.json" --key previous >> "$GITHUB_OUTPUT"
           start=$(date +%s)
           # shellcheck disable=SC2086
-          gcloud run deploy "$SERVICE" $WHERE --image "$DIGEST" --no-traffic --tag "$tag" --quiet
+          gcloud run deploy "$SERVICE" $WHERE --image "$DIGEST" --no-traffic --tag "$tag" "${cors[@]}" --quiet
           # shellcheck disable=SC2086
           gcloud run services describe "$SERVICE" $WHERE --format=json > "$RUNNER_TEMP/service.json"
           python Model-Deployment/traffic.py tagged "$RUNNER_TEMP/service.json" "$tag" >> "$GITHUB_OUTPUT"
@@ -500,6 +515,7 @@ jobs:
             if [ "$DRY_RUN" != true ]; then
               echo "| Pushed | \`${{ steps.push.outputs.digest }}\` in ${{ steps.push.outputs.push_s }} s |"
               echo "| Revision | \`${{ steps.revision.outputs.name }}\`, ${{ steps.revision.outputs.percent }}% of traffic, deployed in ${{ steps.revision.outputs.deploy_s }} s, at ${{ steps.revision.outputs.url }} |"
+              echo "| Website may call /score (CORS) | ${{ steps.revision.outputs.cors_origins || 'unchanged: no meridian-views to read' }} |"
               echo "| Before | ${{ steps.revision.outputs.previous }} |"
               echo "| Smoke test, the revision | ${{ steps.smoke.outcome }}: /health ${{ steps.smoke.outputs.smoke_health_s }} s, /score ${{ steps.smoke.outputs.smoke_score_s }} s, risk ${{ steps.smoke.outputs.smoke_risk }} |"
               echo "| Canary | ${{ steps.canary.outcome == 'skipped' && 'not run' || format('{0}: {1}% for {2} s ({3}); {4} calls reached it, {5} errors, p95 {6} ms; {7}{8}', steps.canary.outcome, steps.cfg.outputs.canary_percent, steps.canary.outputs.canary_watch_s, steps.canary.outputs.split, steps.canary.outputs.canary_canary_calls, steps.canary.outputs.canary_errors, steps.canary.outputs.canary_p95_ms, steps.canary.outputs.canary_split_note, steps.canary.outputs.canary_why && format('. {0}', steps.canary.outputs.canary_why) || '') }} |"

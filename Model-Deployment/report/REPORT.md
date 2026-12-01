@@ -156,7 +156,7 @@ The messages as Slack showed them (the apps' names only; no person is in any mes
 
 ## 4. Contracts carried into serving (D1–D5)
 
-Fixed on day 1 so no step waited on another's code ([`packets/README.md`](../packets/README.md); it moves to `docs/deployment/README.md` with #184, open. TODO(lead): update this link when #184 merges). Phase 2's contracts still hold underneath: features through the same code as training, md5-checked tables and models, no people in any output.
+Fixed on day 1 so no step waited on another's code ([`docs/deployment/README.md`](../../docs/deployment/README.md), moved there from `packets/` with #184). Phase 2's contracts still hold underneath: features through the same code as training, md5-checked tables and models, no people in any output.
 
 | Contract | What it fixes | How it's held |
 |---|---|---|
@@ -334,8 +334,8 @@ Both under the bar, but 00003 has 0.6 s of margin: the app loads about 10× slow
 - **Not yet shown live:** a promotion that moves traffic, the canary, the planted image on main, and Slack delivery from the job and from `deploy.yml`.
 - **Cold start margin** is 0.6 s on the live revision (§7).
 - **Alerts and SLOs count the uptime check and no-traffic revisions** (§5.4).
-- **The request size cap** is 256 KB in `serve/app.py` while `deploy.toml [services.risk] max_request_kb` says 1024. TODO(S2 serve): read the cap from `deploy.toml`, or correct the value there.
-- **CORS isn't wired.** `serve/app.py` reads `MERIDIAN_CORS_ORIGINS`, but neither `run.tf` nor `deploy.yml` sets it, so the website's browser call to `/score` was refused (403 on the preflight, checked Nov 28; [`EXPO.md`](../EXPO.md), #186). TODO(S2 serve): put the website's origin in `deploy.toml [services.risk]` and pass it to the service.
+- **The request size cap** was 256 KB in `serve/app.py` while `deploy.toml [services.risk] max_request_kb` said 1024. Settled Dec 1: `deploy.toml` now says 256, the cap the live service enforces, and `test_deploy_config` fails if the two differ. Serving didn't change.
+- **CORS isn't wired.** `serve/app.py` reads `MERIDIAN_CORS_ORIGINS`, but neither `run.tf` nor `deploy.yml` sets it, so the website's browser call to `/score` was refused (403 on the preflight, checked Nov 28; [`EXPO.md`](../EXPO.md), #186). Wired Dec 1: `deploy.yml` reads `meridian-views`' URLs from Cloud Run (`traffic.py urls`) and sets them as `MERIDIAN_CORS_ORIGINS` on each new revision, and `views.yml` builds the site with the risk service's URL (`VITE_RISK_URL`; before, it called `/risk`, which only Vite's dev server proxies). It takes effect on the first by-hand `deploy.yml` run after `meridian-views` exists. TODO(S3 deploy): that run, then the `curl -X OPTIONS` check in EXPO.md.
 - **The fallback report** misses slices under 30 texts and, with no LLM in the job, often has nothing to judge (§5.5).
 - **The hosted Airflow** isn't triggered by pushes, and copying its full block to `product/` is the next step (README "Airflow").
 - **Carried from phase 2** ([PLAN §14](../PLAN.md)): C2 (the gate rejects 14 correct line lists) moves after the expo; C5 (policy writer) and C6 (package diffs at 73.2%) are not this phase; C4 (live matches) waits on the views being public. TODO(S9 views / S11 website): state whether `meridian-views` and the website are live, and whether the no-names test on their pages passed.
@@ -380,7 +380,7 @@ The expo asks for working systems, not slides ([PLAN §16](../PLAN.md)). The run
 - **The system, live:** the dashboard's SLO and cost panel, the last deploy's summary with its canary and rollback, Slack, and the drift story (`prior_bug_fixes`, PSI 0.33 → retrain → the gate keeps the old model).
 - **What broke, and how we fixed it:** a board on Home, from §11.
 
-Still to do before the expo, per the runbook: `meridian-views` in Terraform and deployed (S1 infra, S3 deploy, S9 views), CORS (§12), one warm instance of each service from the evening of Dec 7, the video and two rehearsals. TODO(S11 website): once #186 merges, confirm the website URL and add a screenshot of Home to `figures/`.
+Still to do before the expo, per the runbook: `meridian-views` applied (its Terraform, `infra/terraform/views.tf`, is in since Dec 1; S1 infra) and deployed (`views.yml` by hand; S3 deploy), the CORS deploy (§12), one warm instance of each service from the evening of Dec 7, the video and two rehearsals. TODO(S11 website): once #186 merges, confirm the website URL and add a screenshot of Home to `figures/`.
 
 ## Sources
 

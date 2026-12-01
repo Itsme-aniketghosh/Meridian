@@ -10,13 +10,18 @@ output "risk_url" {
   value       = google_cloud_run_v2_service.risk.uri
 }
 
+output "views_url" {
+  description = "The website (S9, S11): meridian-views. deploy.yml lets it call /score (CORS)"
+  value       = google_cloud_run_v2_service.views.uri
+}
+
 output "workload_identity_provider" {
   description = "For google-github-actions/auth in deploy.yml and model.yml"
   value       = google_iam_workload_identity_pool_provider.github.name
 }
 
 output "service_accounts" {
-  description = "Emails: ci (model.yml), deploy (deploy.yml), risk and refresh (what the service and job run as), scheduler"
+  description = "Emails: ci (model.yml), deploy (deploy.yml), risk, views and refresh (what the services and job run as), scheduler"
   value       = { for k, v in google_service_account.sa : k => v.email }
 }
 

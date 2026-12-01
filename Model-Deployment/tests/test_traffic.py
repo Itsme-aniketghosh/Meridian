@@ -81,3 +81,49 @@ class Traffic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Urls(unittest.TestCase):
+    """deploy.yml lets every URL of meridian-views call /score (MERIDIAN_CORS_ORIGINS on meridian-risk)."""
+
+    def run_main(self, doc, *args):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            path = Path(d) / "service.json"
+            path.write_text(json.dumps(doc))
+            return T.main(["urls", str(path), *args])
+
+    def test_both_urls_once_each_without_a_trailing_slash(self):
+        listed = ["https://meridian-views-541739670966.us-east1.run.app", "https://meridian-views-abc-ue.a.run.app/"]
+        doc = {"metadata": {"annotations": {"run.googleapis.com/urls": json.dumps(listed)}},
+               "status": {"url": "https://meridian-views-abc-ue.a.run.app"}}
+        self.assertEqual(self.run_main(doc, "--key", "cors_origins"),
+                         ["cors_origins=https://meridian-views-541739670966.us-east1.run.app,"
+                          "https://meridian-views-abc-ue.a.run.app"])
+
+    def test_status_url_alone_is_enough(self):
+        self.assertEqual(T.urls({"status": {"url": "https://v-abc-ue.a.run.app"}}), ["https://v-abc-ue.a.run.app"])
+
+    def test_a_bad_annotation_falls_back_to_status_url(self):
+        doc = {"metadata": {"annotations": {"run.googleapis.com/urls": "not json"}},
+               "status": {"url": "https://v-abc-ue.a.run.app"}}
+        self.assertEqual(T.urls(doc), ["https://v-abc-ue.a.run.app"])
+
+    def test_no_url_fails(self):
+        with self.assertRaises(SystemExit):
+            self.run_main({"status": {}})
+
+
+class DeployYmlCors(unittest.TestCase):
+    """deploy.yml's revision deploy puts meridian-views' URLs in MERIDIAN_CORS_ORIGINS, the env serve/app.py reads."""
+    text = (DEPLOY.parent / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+
+    def test_the_revision_gets_the_websites_origins(self):
+        step = self.text[self.text.index("- name: Deploy a revision with no traffic (main)"):
+                         self.text.index("- name: Smoke test, the revision (main)")]
+        self.assertIn("VIEWS: ${{ steps.cfg.outputs.views_service }}", step)
+        self.assertIn('traffic.py urls "$RUNNER_TEMP/views.json" --key cors_origins', step)
+        self.assertIn('"^|^MERIDIAN_CORS_ORIGINS=$origins"', step)   # the list has commas: | separates
+        self.assertIn('--no-traffic --tag "$tag" "${cors[@]}"', step)
+        self.assertIn("services.views.name", self.text)
+        app = (DEPLOY / "serve" / "app.py").read_text(encoding="utf-8")
+        self.assertIn('"MERIDIAN_CORS_ORIGINS"', app)

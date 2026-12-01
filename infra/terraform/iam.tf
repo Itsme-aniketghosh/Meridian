@@ -5,6 +5,7 @@ locals {
     ci        = "Meridian CI registry push" # phase 2's (model.yml), imported on the team's project
     deploy    = "Meridian deploy: images, revisions, traffic"
     risk      = "Meridian risk service"
+    views     = "Meridian website (meridian-views)"
     refresh   = "Meridian refresh job"
     scheduler = "Meridian scheduler: starts the refresh job"
     airflow   = "Meridian Airflow VM"
@@ -77,9 +78,9 @@ resource "google_project_iam_member" "refresh_metrics" {
   member  = local.sa.refresh
 }
 
-# deploy.yml deploys revisions that run as the service's and the job's accounts
+# deploy.yml and views.yml deploy revisions that run as the services' and the job's accounts
 resource "google_service_account_iam_member" "deploy_acts_as" {
-  for_each           = toset(["risk", "refresh"])
+  for_each           = toset(["risk", "refresh", "views"])
   service_account_id = google_service_account.sa[each.key].name
   role               = "roles/iam.serviceAccountUser"
   member             = local.sa.deploy
