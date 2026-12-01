@@ -126,13 +126,18 @@ def main(argv=None, caller=smoke.call, clock=time.monotonic, sleep=time.sleep):
     problems, seen = judge(via_service, via_tag, a.version, old, float(cfg["max_error_rate"]),
                            float(cfg["max_p95_ms"]))
     seen["percent"], seen["watch_s"] = int(cfg["percent"]), a.seconds
+    seen["split_checked"] = str(bool(old and old != a.version)).lower()
+    # the summary's words for the split: a count means something only when the two revisions serve different models
+    seen["split_note"] = (f"{seen['new_via_service']} of {seen['via_service']} service-URL calls answered by it"
+                          if seen["split_checked"] == "true" else
+                          "split not checked: both revisions serve the same model, so a reply can't say which answered")
     why = "; ".join(problems)
     if a.github_output:
         with open(a.github_output, "a", encoding="utf-8") as f:
             f.writelines(f"canary_{k}={'' if v is None else v}\n" for k, v in seen.items())
             f.write(f"canary_passed={str(not problems).lower()}\ncanary_why={why}\n")
     split = (f"{seen['new_via_service']} of {seen['via_service']} service-URL calls answered by the new model"
-             if old and old != a.version else "the same model on both revisions: the split can't be told apart")
+             if seen["split_checked"] == "true" else "the same model on both revisions: the split can't be told apart")
     print(f"canary: {seen['canary_calls']} calls reached {a.version[:12]} at {seen['percent']}%, "
           f"{seen['errors']} errors, p95 {seen['p95_ms']} ms; {split}")
     if problems:
