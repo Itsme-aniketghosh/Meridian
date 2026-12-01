@@ -409,3 +409,43 @@ Main untouched: the switch stayed off in git. Branch `integration-nov26` (never 
 No Slack from the job: the switch is off and `slack_drift = false` (S6's log-based alert is the drift message).
 
 **#180 deployed (Nov 28):** image `refresh:d808fe5098dd` (main `d808fe5`, `linux/amd64`, digest `9d5ea52a…`, uid 10001) built from a clean checkout of main. Inside the image: `--dry-run` printed every step through `done`, outcome ok. Pushed to `meridian-images`; `meridian-refresh` updated with `--image` only. After: 2 CPUs, 8Gi, 7200 s, 1 retry, env `MERIDIAN_DEPLOY_PROJECT` and `MERIDIAN_SLACK_WEBHOOK`, unchanged. No by-hand run: tonight's nightly is the first on this image.
+
+## 17. The website goes live: Terraform, CORS, the expo block, `meridian-views` (Dec 1, 23:20–23:55 UTC)
+
+After #201 (`views.tf`, Score it's risk URL, CORS) and #202 (Rochan: the Airflow start fix and `[warm]`). Utkarsh, with project roles from Rochan (editor, run.admin, storage.admin, projectIamAdmin, iam.serviceAccountAdmin).
+
+| # | Step | Command / what | Result | Verdict |
+|---|---|---|---|---|
+| 1 | Access | `gcloud run services list`, `gcloud storage ls gs://…-tfstate/`, project IAM | both services listed; state bucket readable | PASS |
+| 2 | What's live | `gcloud run services describe meridian-views` | the service already existed (Nov 29, placeholder `hello` image, account `meridian-views`): applied from Rochan's local Terraform, never pushed. Its state had the views service, account, deploy and public grants and the block grant | WARN: main behind live |
+| 3 | `terraform.tfvars` | not in git; rebuilt from the state (billing account, Slack channel, 1 refresh developer, no alert emails, no Airflow users) | gitignored | PASS |
+| 4 | Full plan from main `d7377d1` | `terraform plan` | 4 add, 2 change, 1 destroy: would have put back the Airflow start script without the Nov 29 fix, and widened the block grant from one object to `blocks/` | **not applied** |
+| 5 | Targeted plan | `-target` the 3 new grants: deploy reads `meridian-views` (CORS), views reads `meridian-risk` and the monitor bucket (system panel) | 3 add, 1 change (the account's display name), 0 destroy. Approved by Utkarsh | PASS |
+| 6 | Apply | `terraform apply targeted.tfplan` | 3 added, 1 changed, 0 destroyed | PASS |
+| 7 | `views.yml` by hand, run 46770764841 | main `d7377d1` | revision `meridian-views-00003-buv` failed to start: `start.py` 404 on `blocks/c5118b019d642a9b/meridian.sqlite`. **The expo block had never been uploaded.** No traffic moved; Slack "(website) deploy stopped" | FAIL |
+| 8 | `deploy.yml` enabled by hand (approved), run 46770950077 | plant none, move traffic | smoke, 10% canary, 100%: `meridian-risk-00012-pub`, `MERIDIAN_CORS_ORIGINS` = both `meridian-views` URLs. Then disabled again | PASS |
+| 9 | CORS check | `curl -X OPTIONS` with `Origin` | the website's origin: 204 with `Access-Control-Allow-Origin`; `https://evil.example`: 403 | PASS |
+| 10 | The expo block | `published/c5118b019d642a9b.sqlite` (= `out/…` = `rebuild/out/…`, md5 `036cbe47c07e3c4ba6eaf349fb8cc2a1`, 407,801,856 B) to `gs://…-meridian-block/blocks/c5118b019d642a9b/meridian.sqlite` | crc32c `9/LKyw==` both sides. Kept whole: `views.py` reads `person` to drop names from the export, so a copy without it would be less safe | PASS |
+| 11 | `views.yml` again, run 46771743726 | | revision `meridian-views-00004-fim`: the block in 4.9 s, then "writing the texts" ran past Cloud Run's 4 min startup probe (`DEADLINE_EXCEEDED`). Its log: the block has none of the writer's 6 indexes | FAIL |
+| 12 | Indexes | `python -m meridian.writer --run-id c5118b019d642a9b --index --db <copy>` (no rows change) | built `ix_git_commit_author`, `ix_git_commit_sha`, `ix_commit_file_sha`, `ix_commit_file_path`, `ix_person_alias_person`, `ix_team_map_subject` in 2 s. Local start to listening: **43 s → 17 s**. `integrity_check` ok | PASS |
+| 13 | Upload the indexed block | same object, overwritten | 667,623,424 B, crc32c `j1Av1Q==` both sides | PASS |
+| 14 | `views.yml` again | main `f5145a8` | `meridian-views-00005-jax` ready in **102 s** (block 5 s, texts ~95 s), smoke tests, 100% | PASS |
+
+**Live checks after step 14:**
+
+| Check | Result | Verdict |
+|---|---|---|
+| `/api/home` | block `c5118b019d642a9b`, real, 7 sections | PASS |
+| Score it in a browser, the 3 examples | 0.49 (96th percentile), 0.12 (50th), 0.04 (10th): CORS and `VITE_RISK_URL` together | PASS |
+| `/api/system` | no errors: model `85b4684` md5 `2a0c9cc6…`, 7 deploys, 5 D2 reports | PASS |
+| No names, live | 50 API pages and 80 exports (40 repos, Claude and Codex) against the block's 8,266 people (`agents.names`) and an email pattern: the only match is each Claude export's own `# CLAUDE.md` heading | PASS |
+| Methods on views | POST, PUT, DELETE, PATCH: 501 | PASS |
+| Paths | `../` normalised by Google's front end (302); encoded `%2e%2e%2f`: 403; `/tmp/block/meridian.sqlite` gives the site's `index.html`, not the file | PASS |
+| TLS | http → https (302) | PASS |
+| `/score` limits | a 300 KB body: 413; GET 404, PUT and DELETE 501 | PASS |
+| Security headers on the site | none (no CSP, `X-Frame-Options`, `X-Content-Type-Options`); `.app` is HSTS-preloaded | WARN: read-only, no sign-in, after the freeze |
+| Firewall, IPs, buckets, IAM, secrets | 1 ingress rule (IAP SSH, 35.235.240.0/20); no public IPs; all 4 buckets public-access-prevention enforced, no public members; no public project grants; secrets read only by their jobs | PASS |
+
+**Left as it is:** `meridian-risk-00006-cab` keeps its public tag `p-85b4684ae336` (the planted slow image) until after the expo, for the system panel's deploy history (Utkarsh, Dec 1). The failed `meridian-views-00004-fim` keeps its tag `s-d7377d1b6657` at 0%: it never became ready, so its URL serves nothing.
+
+**Main vs live:** a full plan from main `f5145a8` plus this PR's `views.tf` (the block grant is that one object, as applied Nov 29) and a `views_urls` output: **No changes. Your infrastructure matches the configuration.**

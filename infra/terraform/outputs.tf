@@ -15,6 +15,11 @@ output "views_url" {
   value       = google_cloud_run_v2_service.views.uri
 }
 
+output "views_urls" {
+  description = "Every URL meridian-views answers on (Cloud Run gives two): the origins deploy.yml lets call /score"
+  value       = google_cloud_run_v2_service.views.urls
+}
+
 output "workload_identity_provider" {
   description = "For google-github-actions/auth in deploy.yml and model.yml"
   value       = google_iam_workload_identity_pool_provider.github.name
