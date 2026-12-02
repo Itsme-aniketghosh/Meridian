@@ -9,7 +9,7 @@ const cache = new Map();
 export function get(path) {
   if (!cache.has(path)) {
     cache.set(path, fetch(path).then(async (r) => {
-      if (!r.ok) throw new Error(r.status === 404 ? "Not found on this block" : `The views service answered ${r.status}`);
+      if (!r.ok) throw new Error(r.status === 404 ? "Not found" : `The views service answered ${r.status}`);
       return (r.headers.get("content-type") || "").includes("json") ? r.json() : r.text();
     }).catch((e) => { cache.delete(path); throw e; }));
   }
@@ -94,29 +94,22 @@ export function useListKeys(count, setIndex, onOpen, index) {
 }
 
 /* ---------- loading, errors, and what every screen says about its data ---------- */
-export const Loading = ({ what = "Reading the block" }) => html`<div class="state" role="status"><span class="spin" aria-hidden="true"></span>${what}…</div>`;
+export const Loading = ({ what = "Loading" }) => html`<div class="state" role="status"><span class="spin" aria-hidden="true"></span>${what}…</div>`;
 export const Failed = ({ error }) => html`<div class="state err" role="alert"><b>Couldn't load this view.</b><span>${error}. The views service may be starting; reload in a few seconds.</span></div>`;
 
-/* rule 2 and 3: run, snapshot, coverage and real-or-fixture, on every screen */
+/* Only a view drawn from the made-up example repo says so (visitors mustn't take it for real data); the run,
+   snapshot and coverage stay in the API's meta for us, never on the screen */
 const COV = { call_sites_owned: "call sites with an owning team", call_sites_resolved: "call sites resolved", files_owned: "files with an owning team", tickets_mapped: "tickets mapped to code" };
 export function DataLine({ meta }) {
-  if (!meta) return null;
-  const fx = meta.data === "fixture";
-  const cov = meta.coverage.filter((c) => c.denominator);
-  const key = cov.find((c) => c.metric === "files_owned") || cov[0];
-  return html`<div class=${"dataline" + (fx ? " fx" : "")}>
-    ${fx ? html`<span class="fx-tag">Example data</span><span>${meta.note.split(";").pop().trim() || "shown from the fixture"}: the fixture <code>acme/shop</code>, a made-up repo.</span>`
-      : html`<span class="real-tag">Real block</span>`}
-    <span class="muted">run <code>${meta.run_id}</code> · snapshot ${fmt(meta.snapshot_at)}${fx ? "" : `, ${n(daysSince(meta.snapshot_at))} days ago`}</span>
-    ${key ? html`<details class="cov"><summary>coverage: ${pctOf(key.numerator / key.denominator)} ${COV[key.metric] || key.metric.replace(/_/g, " ")}</summary>
-      <dl>${cov.map((c) => html`<${React.Fragment} key=${c.metric}><dt>${COV[c.metric] || c.metric.replace(/_/g, " ")}</dt><dd>${n(c.numerator)} of ${n(c.denominator)}${c.note ? html`<small>${c.note}</small>` : null}</dd></${React.Fragment}>`)}</dl></details>` : null}
-  </div>`;
+  if (!meta || meta.data !== "fixture") return null;
+  return html`<div class="dataline fx"><span class="fx-tag">Sample data</span>
+    <span>No real repository has this yet, so this page shows a made-up example to explain how it works.</span></div>`;
 }
 
 /* ---------- views.py's sections ---------- */
 export function Table({ s, max = 12, cell }) {
   const [all, setAll] = useState(false);
-  if (!s.rows.length) return html`<p class="empty-note">${s.note && /no |none|only/.test(s.note) ? s.note : "No rows on this block."}</p>`;
+  if (!s.rows.length) return html`<p class="empty-note">${s.note && /no |none|only/.test(s.note) ? s.note : "Nothing here yet."}</p>`;
   const rows = all ? s.rows : s.rows.slice(0, max);
   const num = s.columns.map((_, i) => s.rows.every((r) => r[i] == null || isNum(r[i])));
   return html`<div class="tbl-wrap"><table class="tbl">
@@ -124,10 +117,9 @@ export function Table({ s, max = 12, cell }) {
     <tbody>${rows.map((r, k) => html`<tr key=${k}>${r.map((v, i) => html`<td key=${i} class=${num[i] ? "r" : isPath(v) ? "mono" : ""}>${cell ? cell(s.columns[i], v, r) : v == null ? "–" : isNum(v) ? n(v) : v}</td>`)}</tr>`)}</tbody>
   </table>${s.rows.length > max ? html`<button class="btn ghost more" onClick=${() => setAll(!all)}>${all ? "Show fewer" : `Show all ${n(s.rows.length)}`}</button>` : null}</div>`;
 }
-const SOURCE = { template: "Template", llm: "LLM · passed the gate", cache: "LLM · passed the gate", block: "Stored" };
 export function Texts({ s }) {
   const [copied, copy] = useCopy();
-  if (!s.texts.length) return html`<p class="empty-note">Nothing to say on this block.</p>`;
+  if (!s.texts.length) return html`<p class="empty-note">Nothing to show here yet.</p>`;
   return html`<div class="texts">${s.texts.map((t, k) => html`<${Note} key=${k} t=${t}
     copy=${html`<${CopyBtn} text=${t.body} id=${"t" + k} label=${t.kind === "draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} copied=${copied} copy=${copy} />`} />`)}</div>`;
 }
@@ -148,17 +140,20 @@ export function Note({ t, copy }) {
   const lines = bySite(t.body).split("\n"), long = lines.length > LINES;
   return html`<div class="note">
     <div class="body">${long && !all ? lines.slice(0, LINES).join("\n") + `\n… and ${lines.length - LINES} more lines` : lines.join("\n")}</div>
-    <div class="src">${SOURCE[t.source] || t.source}${t.model ? " · " + t.model : ""}${t.team ? " · " + t.team : ""}</div>
+    ${t.team ? html`<div class="src">For ${t.team}</div>` : null}
     <div class="acts">${copy}${long ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
 }
 export function Diffs({ s }) {
   const [copied, copy] = useCopy();
-  if (!s.diffs.length) return html`<p class="empty-note">No swaps on this block.</p>`;
+  if (!s.diffs.length) return html`<p class="empty-note">No suggested swaps.</p>`;
   return html`<div class="texts">${s.diffs.map((d, k) => html`<div class="site-x" key=${k}>
     <div class="site-h"><span class="sub"><code>${d.where}</code>${d.team ? " · " + d.team : ""} · ${d.source}</span><${CopyBtn} text=${d.body} id=${"d" + k} label="Copy diff" copied=${copied} copy=${copy} /></div>
     <pre class="diff">${d.body.split("\n").map((l, i) => html`<span key=${i} class=${l.startsWith("+") ? "p" : l.startsWith("-") ? "m" : ""}>${l}${"\n"}</span>`)}</pre></div>`)}</div>`;
 }
+/* an API note about where its rows came from ("as the block's diff rows offered them") is for us, not the reader */
+const BUILDER_NOTE = /\b(block|rows?|fixture|schema|run_id)\b/i;
 export function Section({ s, max, cell, children }) {
-  return html`<section class="section"><div class="section-h"><h2>${s.title}</h2>${s.headline ? html`<b class="headline">${s.headline}</b>` : null}${s.note ? html`<small>${s.note}</small>` : null}</div>
+  const note = s.note && !BUILDER_NOTE.test(s.note) ? s.note : null;
+  return html`<section class="section"><div class="section-h"><h2>${s.title}</h2>${s.headline ? html`<b class="headline">${s.headline}</b>` : null}${note ? html`<small>${note}</small>` : null}</div>
     ${children || (s.texts ? html`<${Texts} s=${s} />` : s.diffs ? html`<${Diffs} s=${s} />` : html`<${Table} s=${s} max=${max} cell=${cell} />`)}</section>`;
 }

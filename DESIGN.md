@@ -171,7 +171,7 @@ A fully neutral graphite system with three status colours and one cool sequentia
 
 ### Status
 - **Signal Red** (`status-red`): stalled, flagged, a removed diff line, the late figure.
-- **Waiting Amber** (`status-amber`): blocked, review, a push-check note, the Example data tag.
+- **Waiting Amber** (`status-amber`): blocked, review, a push-check note, the Sample data tag.
 - **Moving Green** (`status-green`): moving, clear, an added diff line; Done is a hollow green ring.
 
 ### Neutral
@@ -215,7 +215,7 @@ A fully neutral graphite system with three status colours and one cool sequentia
 
 A fixed 232px sidebar (wordmark, Jump to with ⌘K, Home, the "Your views as" role select and its views, the block and snapshot at the foot) beside a main column with a 48px sticky breadcrumb bar (88% ground with a 12px blur). View pages are a list column plus a 360px peek pane for the selected row; Ticket tools is single-column at max 1040px; Home is one column at max 1320px.
 
-Rhythm: 24px gutters (16px under 760px, always with safe-area insets), 28px between sections in a view, 20px between Home sections, 10px inside a section, rows at least 48px tall with 16px column gaps. The data line sits first in every view.
+Rhythm: 24px gutters (16px under 760px, always with safe-area insets), 28px between sections in a view, 20px between Home sections, 10px inside a section, rows at least 48px tall with 16px column gaps. A view drawn from sample data opens with the Sample data banner; no other view has a data line.
 
 Breakpoints: at 1100px the peek drops below the list and Home's grids go to one column (story steps to two, the block strip to four); at 760px the sidebar becomes a top strip with a horizontally scrolling nav, the breadcrumb bar hides, column heads hide and rows reflow to two columns; at 560px story steps stack.
 
@@ -229,7 +229,7 @@ Flat by default. Depth is tonal: ground, sidebar, pane and raised are successive
 - **Float** (`0 16px 48px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08)` dark; `0 16px 48px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.08)` light): the command bar, the export dialog, chart tooltips.
 - **Pressed segment** (`0 1px 2px rgba(0,0,0,.25), 0 0 0 1px` hairline): the active option in a segmented control.
 
-Scrims: 35% black behind the command bar, 55% behind the export dialog. Home's hero carries one soft radial glow of the ink at 9%, nowhere else.
+Scrims: 35% black behind the command bar, 55% behind the export dialog. No glows: Home is a page header, key numbers and lists like every other view.
 
 ### Named Rules
 **The Only-Floats-Cast Rule.** Nothing at rest casts a shadow; a shadow means the layer is above the page.
@@ -257,7 +257,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 - Body text in ink with pre-wrap, a 12px source line (Template, or LLM · passed the gate, plus model and team), then Copy. Over 600 characters, a note shows its start and a ghost "Show all"; Copy always takes the whole text.
 
 ### Data line
-- First thing on every view: a "Real block" tag (ink, strong-hairline border) or an "Example data" tag (amber text, amber 45% border) with the fixture named, then run id in mono, snapshot date and age, and a coverage disclosure that opens a pane-coloured list of every coverage metric. On example data the whole line becomes a dashed 8px banner.
+- A view drawn from the made-up example repo opens with a dashed 8px banner: a "Sample data" tag (amber text, amber 45% border) and one plain sentence. Run ids, snapshot dates, block coverage and where rows came from stay in the API's `meta` for us; they never reach the screen.
 
 ### Navigation
 - Sidebar items: 6px/8px padding, 6px corners, secondary text with tertiary icons (16px line icons, 1.5 stroke); current item gets the select wash and ink icon. Breadcrumb in 13px tertiary with the last crumb in ink.
@@ -283,14 +283,14 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** show the data line (real or example, run, snapshot, coverage) at the top of every screen.
-- **Do** mark fixture data with the amber "Example data" tag and dashed banner.
+- **Do** show only what a developer acts on: no run ids, snapshot dates, coverage, model numbers or how a text was written.
+- **Do** mark sample data with the amber "Sample data" tag and dashed banner.
 - **Do** show status as a 7px dot plus a word, everywhere, including push checks.
 - **Do** group with hairlines and space; keep surfaces flat and tonal.
 - **Do** keep small text at 12px or larger and tertiary text at `text-3` or brighter.
 - **Do** keep numbers and ids on one line, tabular, right-aligned in columns.
 - **Do** collapse long notes and long tables behind a ghost "Show all", and let Copy take everything.
-- **Do** name teams and services; label each text Template or LLM · passed the gate.
+- **Do** name teams and services; never say how a text was produced.
 - **Do** carry the wordmark (`public/logo.png`, white on transparent, inverted on light) as the only brand mark.
 
 ### Don't:

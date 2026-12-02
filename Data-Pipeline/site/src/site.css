@@ -68,3 +68,32 @@
 .broke .fix { color: var(--text); }
 .fx-word { font-weight: 600; color: var(--text); margin-right: 6px; }
 .fx-word::after { content: ":"; }
+
+/* the sidebar's light/dark switch: full width of the footer, above the block line */
+.theme-switch { margin-bottom: 8px; width: 100%; }
+.theme-switch button { flex: 1; font-size: 12px; }
+
+/* ---------- Home as a product overview: a page header, key numbers, what needs attention ---------- */
+.home { padding-top: 28px; }
+.page-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+.page-h h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.page-h .sub { margin-top: 4px; }
+.page-acts { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.page-acts .repo-pick { display: grid; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane);
+  text-align: left; font: inherit; color: inherit; min-width: 0; }
+button.kpi { cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
+@media (hover: hover) { button.kpi:hover { border-color: var(--line-2); background: var(--hover); } }
+.kpi b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kpi span { font-size: 13px; color: var(--text-2); }
+.kpi small { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.attention .list { border-top: 0; }
+.row.att { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding-inline: 4px; }
+.row.att .name { display: block; color: var(--text); font-weight: 500; }
+.row.att .sub { display: block; }
+.att-act { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+@media (hover: hover) { .row.att:hover .att-act { color: var(--text); } }
+@media (max-width: 640px) { .att-act { display: none; } }
+.problems.two { grid-template-columns: minmax(0, 1fr); }
