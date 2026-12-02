@@ -1,6 +1,6 @@
 /* Home, for everyone: "a new engineer's first week". Every number is a row of /api/home (views.py). */
 import React, { useState, useMemo, useRef } from "react";
-import { html, useApi, qs, sec, recs, n, pctOf, fmt, short, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, DataLine, get } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, pctOf, fmt, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, get } from "./lib.js";
 
 /* ---------- the block's Home sections, reshaped for the charts ---------- */
 function shape(v) {

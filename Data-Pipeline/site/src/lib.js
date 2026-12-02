@@ -37,7 +37,6 @@ export const n = (x) => (x == null ? "–" : Number(x).toLocaleString("en"));
 export const pctOf = (x) => Math.round(x * 100) + "%";
 export const fmt = (iso, year = true) => (iso ? new Date(iso.length === 10 ? iso + "T00:00:00Z" : iso)
   .toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }) : "");
-export const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 864e5));
 export const short = (t) => (t && t.includes("/") ? t.replace(/\/$/, "").split("/").pop() : t);
 export const isNum = (v) => typeof v === "number";
 export const isPath = (v) => typeof v === "string" && (/[/\\]|\.py(:\d+)?$/.test(v) || /^[0-9a-f]{12,40}$/.test(v)) && !/\s/.test(v);   // paths and hex ids: mono, never wrapped
@@ -99,7 +98,6 @@ export const Failed = ({ error }) => html`<div class="state err" role="alert"><b
 
 /* Only a view drawn from the made-up example repo says so (visitors mustn't take it for real data); the run,
    snapshot and coverage stay in the API's meta for us, never on the screen */
-const COV = { call_sites_owned: "call sites with an owning team", call_sites_resolved: "call sites resolved", files_owned: "files with an owning team", tickets_mapped: "tickets mapped to code" };
 export function DataLine({ meta }) {
   if (!meta || meta.data !== "fixture") return null;
   return html`<div class="dataline fx"><span class="fx-tag">Sample data</span>
