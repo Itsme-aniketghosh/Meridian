@@ -19,15 +19,7 @@ const I = {
   info: ["M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13Z", "M8 7.5v3.5", "M8 5h.01"],
   sun: ["M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z", "M8 1.5v1.25", "M8 13.25v1.25", "M1.5 8h1.25", "M13.25 8h1.25", "M3.4 3.4l.9.9", "M11.7 11.7l.9.9", "M3.4 12.6l.9-.9", "M11.7 4.3l.9-.9"],
   moon: ["M13.5 9.6A5.75 5.75 0 1 1 6.4 2.5a4.5 4.5 0 0 0 7.1 7.1Z"],
-  repos: ["M8 1.75l6.25 3.25L8 8.25 1.75 5Z", "M1.75 8L8 11.25 14.25 8", "M1.75 11L8 14.25 14.25 11"],
-  rows: ["M8 5.5c3.3 0 6-1 6-2.25S11.3 1 8 1 2 2 2 3.25 4.7 5.5 8 5.5Z", "M2 3.25v9.5C2 14 4.7 15 8 15s6-1 6-2.25v-9.5", "M2 8c0 1.25 2.7 2.25 6 2.25S14 9.25 14 8"],
-  commits: ["M4.5 5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M4.5 5v9", "M11.5 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M11.5 6.5c0 3-7 3-7 5.5"],
-  tables: ["M2 2.5h12v11H2z", "M2 6.25h12", "M2 10h12", "M6.5 6.25v7.25"],
 };
-/* From the team's validated pipeline run (Data-Pipeline/README.md, report/REPORT.md): 22 pinned repositories,
-   1,788,375 rows in 25 tables, and 44,567 Spark plus 22,445 Django first-parent commits */
-const FACTS = [["22", "Repositories", I.repos], ["1.79M", "Data records", I.rows], ["67K", "Commits analyzed", I.commits], ["25", "Structured tables", I.tables]];
-
 const shown = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 function ThemeToggle() {
   const [theme, setTheme] = useState(shown);
@@ -91,9 +83,5 @@ export function Welcome({ pick, onOpen, onCancel }) {
       </div>
       <div className="lp-art"><${Isometric} /></div>
     </main>
-    <section className="lp-wrap lp-facts" aria-label="The data behind Meridian">
-      <ul>${FACTS.map(([v, l, ic]) => html`<li key=${l}><span className="lp-fact-ic"><${Icon} d=${ic} size=${20} /></span><span><b>${v}</b><span>${l}</span></span></li>`)}</ul>
-      <p className="lp-facts-src">From the team's validated pipeline run: Django, 20 Django packages and Apache Spark, with their Jira and GitLab tickets.</p>
-    </section>
   </div>`;
 }
