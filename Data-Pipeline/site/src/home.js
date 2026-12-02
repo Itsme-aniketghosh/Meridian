@@ -1,6 +1,6 @@
 /* Home, for everyone: "a new engineer's first week". Every number is a row of /api/home (views.py). */
 import React, { useState, useMemo, useRef } from "react";
-import { html, useApi, qs, sec, recs, n, pctOf, fmt, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, get } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, nn, pctOf, fmt, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, get } from "./lib.js";
 
 /* ---------- the block's Home sections, reshaped for the charts ---------- */
 function shape(v) {
@@ -53,12 +53,12 @@ function Heatmap({ repo, sel, setSel }) {
       return html`<button key=${a.area} class=${"cell" + (sel === r.i ? " on" : "") + (hot ? " hot" : "")}
         style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%", "--p": Math.round(Math.pow(p, 0.8) * 100) + "%" }}
         onClick=${() => setSel(r.i)} onPointerEnter=${() => setHov(r.i)} onFocus=${() => setHov(r.i)}
-        aria-pressed=${sel === r.i} aria-label=${`${a.area}: ${n(a.files)} files, ${pctOf(p)} changed in the year, ${n(a.changes_90)} changes in 90 days`}>
+        aria-pressed=${sel === r.i} aria-label=${`${a.area}: ${nn(a.files, "file")}, ${pctOf(p)} changed in the year, ${nn(a.changes_90, "change")} in 90 days`}>
         ${mid ? html`<span class="cell-name">${a.area}</span>` : null}
-        ${big ? html`<span class="cell-p">${pctOf(p)}</span><span class="cell-sub">${n(a.files)} files · ${a.team || "unowned"}</span>` : mid ? html`<span class="cell-sub">${pctOf(p)}</span>` : null}
+        ${big ? html`<span class="cell-p">${pctOf(p)}</span><span class="cell-sub">${nn(a.files, "file")} · ${a.team || "unowned"}</span>` : mid ? html`<span class="cell-sub">${pctOf(p)}</span>` : null}
       </button>`; })}
     ${hr ? html`<div class="tip" style=${{ left: (hr.x + hr.w / 2) / W * 100 + "%", top: Math.max(hr.y / H * 100, 8) + "%" }}>
-      <b>${repo.areas[hov].area}</b><span>${n(repo.areas[hov].touched)} of ${n(repo.areas[hov].files)} files changed in the year · ${n(repo.areas[hov].changes_90)} changes in 90 days</span></div>` : null}
+      <b>${repo.areas[hov].area}</b><span>${n(repo.areas[hov].touched)} of ${nn(repo.areas[hov].files, "file")} changed in the year · ${nn(repo.areas[hov].changes_90, "change")} in 90 days</span></div>` : null}
   </div>
   <div class="heat-legend"><span>Quiet</span><i aria-hidden="true"></i><span>Busy</span><small>Colour: share of an area's files changed in the year before ${fmt(repo.clock)}. Size: number of files.</small></div>`;
 }
@@ -68,9 +68,9 @@ function StartHere({ a, go, repo }) {
     <div class="pk-title"><h2><code>${a.area}</code></h2><span class="sub">${a.team ? "Owned by " + a.team : "Unowned, needs review"}</span></div>
     <div class="figures"><div class="fig"><b>${pctOf(p)}</b><span>changed in the year</span></div><div class="fig"><b>${n(a.changes_90)}</b><span>changes, 90 days</span></div><div class="fig"><b>${n(a.files)}</b><span>files</span></div></div>
     ${a.start.length ? html`<div class="section"><div class="section-h"><h2>Start here</h2><small>Most-changed files, last 90 days</small></div>
-      <div>${a.start.map(([path, c]) => html`<div class="mini" key=${path}><span class="mono" title=${path}>${path}</span><span>${n(c)} changes</span><span></span></div>`)}</div></div>`
+      <div>${a.start.map(([path, c]) => html`<div class="mini" key=${path}><span class="mono" title=${path}>${path}</span><span>${nn(c, "change")}</span><span></span></div>`)}</div></div>`
       : html`<p class="note">Nothing here changed in the last 90 days.${p < 0.15 ? " A newcomer can leave this area for later." : ""}</p>`}
-    ${calls.length ? html`<div class="note"><div class="src">Retiring APIs still called here</div>${calls.map(([s, c]) => html`<div key=${s} class="call-row"><code>${s}</code><span>${n(c)} call sites</span>
+    ${calls.length ? html`<div class="note"><div class="src">Retiring APIs still called here</div>${calls.map(([s, c]) => html`<div key=${s} class="call-row"><code>${s}</code><span>${nn(c, "call site")}</span>
         <button class="btn ghost sm" onClick=${() => go("owner", { symbol: s, repo })}>Migration <${Icon} d=${IC.arrow} size=${12} /></button></div>`)}</div>` : null}
   </div>`;
 }
@@ -139,13 +139,13 @@ function Hotspots({ hot, clock }) {
       ${hot.map((h, k) => { const hs = h[2] >= mx && h[1] >= my, r = 4 + Math.min(10, keys(h).length * 1.5);
         return html`<circle key=${h[0]} cx=${x(h[2])} cy=${y(h[1])} r=${r} fill=${hs ? "var(--heat-hi)" : "var(--text-3)"} fill-opacity=${hov === k ? 0.95 : hs ? 0.55 : 0.3}
           stroke=${hov === k ? "var(--text)" : "var(--pane)"} stroke-width="1.5" onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)}
-          aria-label=${`${h[0]}: ${h[1]} bug-introducing commits, ${h[2]} changes in the year`} />`; })}
+          aria-label=${`${h[0]}: ${nn(h[1], "bug-introducing commit")}, ${nn(h[2], "change")} in the year`} />`; })}
       ${hot.filter((h) => top.includes(h[0])).map((h) => { const nm = h[0].split("/").pop(), r = 4 + Math.min(10, keys(h).length * 1.5);
         const left = x(h[2]) + r + 6 + nm.length * 7 > W - R;   // no room on the right: the label goes left of its point
         return html`<text key=${"l" + h[0]} x=${left ? x(h[2]) - r - 6 : x(h[2]) + r + 6} y=${y(h[1]) + 4} text-anchor=${left ? "end" : "start"} class="axis strong">${nm}</text>`; })}
     </svg>
     ${hv ? html`<div class="tip" style=${{ left: x(hv[2]) / W * 100 + "%", top: y(hv[1]) / H * 100 + "%" }}><b>${hv[0].split("/").pop()}</b>
-      <span>${hv[1]} bug-introducing commits · ${hv[2]} changes in the year</span>
+      <span>${nn(hv[1], "bug-introducing commit")} · ${nn(hv[2], "change")} in the year</span>
       ${keys(hv).length ? html`<span class="mono keys">fixed in ${keys(hv).slice(0, 6).join(", ")}${keys(hv).length > 6 ? ` and ${keys(hv).length - 6} more` : ""}</span>` : null}</div>` : null}
   </div>`;
 }
@@ -188,11 +188,11 @@ function attention(repo, scopes) {
   const items = [];
   for (const r of scopes.filter((x) => x.repo === repo.repo && x["stalled teams"] > 0).slice(0, 3))
     items.push({ dot: "held", title: html`<code>${r.symbol}</code> is being retired, and ${n(r["stalled teams"])} of ${n(r.teams)} ${r.teams === 1 ? "team has" : "teams have"} stalled`,
-      detail: `${n(r["call sites"])} call sites left`, act: "Open the migration", go: ["owner", { symbol: r.symbol, repo: r.repo }] });
+      detail: `${nn(r["call sites"], "call site")} left`, act: "Open the migration", go: ["owner", { symbol: r.symbol, repo: r.repo }] });
   for (const a of repo.areas.filter((x) => !x.team && x.changes_90 > 0).sort((x, y) => y.changes_90 - x.changes_90).slice(0, 2))
-    items.push({ dot: "wait", title: html`<code>${a.area}</code> has no owning team`, detail: `${n(a.changes_90)} changes in the last 90 days, ${n(a.files)} files`, act: "See the area", area: a });
+    items.push({ dot: "wait", title: html`<code>${a.area}</code> has no owning team`, detail: `${nn(a.changes_90, "change")} in the last 90 days, ${nn(a.files, "file")}`, act: "See the area", area: a });
   for (const h of repo.hot.slice(0, 2))
-    items.push({ dot: "wait", title: html`<code>${h[0].split("/").pop()}</code> breaks often`, detail: `${n(h[1])} bug-introducing commits, ${n(h[2])} changes in the last year`, act: "See bug hotspots", to: "risk" });
+    items.push({ dot: "wait", title: html`<code>${h[0].split("/").pop()}</code> breaks often`, detail: `${nn(h[1], "bug-introducing commit")}, ${nn(h[2], "change")} in the last year`, act: "See bug hotspots", to: "risk" });
   return items;
 }
 
@@ -225,7 +225,7 @@ export function Home({ go, params, team }) {
   const act = (t) => (t.go ? go(...t.go) : t.area ? (pick(repo.areas.indexOf(t.area)), jump("where")) : jump(t.to));
   return html`<div class="home">
     <div class="page-h">
-      <div><h1>Overview</h1><p class="sub"><span class="mono">${repo.repo}</span> · ${n(repo.files)} files in ${n(repo.areas.length)} areas</p></div>
+      <div><h1>Overview</h1><p class="sub"><span class="mono">${repo.repo}</span> · ${nn(repo.files, "file")} in ${nn(repo.areas.length, "area")}</p></div>
       <div class="page-acts">${picker}<${Export} repo=${repo.repo} files=${repo.files} /></div>
     </div>
     <div class="kpis">

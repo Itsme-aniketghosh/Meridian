@@ -284,7 +284,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 
 - **Keyboard actions are not animated.** J/K, Enter and ⌘K move or open instantly; no scroll animation, no slide.
 - **Page change:** the view fades in over 140ms (opacity only).
-- **Welcome:** the demo's first screen rises 6px and fades in over 320ms on the strong ease-out, once per tab; none under reduced motion.
+- **Welcome:** the demo's first screen rises 6px and fades in over 360ms on the strong ease-out, once per tab; beside it the picture of how Meridian works (codebase and tickets into Meridian, four answers out) settles slab by slab and draws its lines once. Nothing loops; none under reduced motion.
 - **Bars** grow from the left over 260ms on `cubic-bezier(0.23, 1, 0.32, 1)`.
 - **Feedback:** hover washes 120–160ms ease; press scales 0.97–0.99 over 150–160ms; the export dialog pops from 0.98 over 160ms.
 - **Spinner:** 600ms linear rotation, 2s under reduced motion.
@@ -302,7 +302,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 - **Do** collapse long notes and long tables behind a ghost "Show all", and let Copy take everything.
 - **Do** name teams and services; never say how a text was produced.
 - **Do** carry the wordmark (`public/logo.png`, white on transparent, inverted on light) as the brand mark wherever there is room for it.
-- **Do** use the M mark where the wordmark can't be read: the favicon and home-screen icon (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`: the wordmark's M on a graphite tile, its three circuit nodes in periwinkle) and `public/mark.svg` (the white M alone, for small spaces).
+- **Do** use the M mark where the wordmark can't be read: the favicon and home-screen icon (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`: the wordmark's M on a graphite tile, its three circuit nodes in periwinkle) and `public/mark.svg` (the white M alone, for small spaces). One wordmark per screen: the welcome's header carries it, so the picture's Meridian slab carries the M. The picture is greys like everything else (no glow, no gradient, no per-part colour) and is left out on phones, where its labels would fall under 12px.
 
 ### Don't:
 - **Don't** render a person's name anywhere; teams, never people.
