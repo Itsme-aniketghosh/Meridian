@@ -105,7 +105,7 @@ locals {
       }
     } },
     { x = 36, y = 6, w = 12, h = 7, widget = {
-      title = "Scores answered, last ${local.slo.window_days} days"
+      title     = "Scores answered, last ${local.slo.window_days} days"
       scorecard = { timeSeriesQuery = { prometheusQuery = local.scores_in_window } }
     } },
 
