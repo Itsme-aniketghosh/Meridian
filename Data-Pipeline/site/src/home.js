@@ -106,9 +106,9 @@ function CallGraph({ links: all }) {
         stroke-width=${1 + Math.sqrt(l[2] / maxC) * 7} class="cg-edge"><title>${l[2]} calls</title></path>`; })}
     ${Object.entries(pos).map(([k, p]) => { const lb = label(k), api = p.col === cols.length - 1, on = !hov || hov === k || links.some((l) => (l[0] === hov && l[1] === k) || (l[1] === hov && l[0] === k));
       return html`<g key=${k} class=${"cg-node" + (api ? " api" : "")} opacity=${on ? 1 : 0.3} onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)} role="img" aria-label=${`${lb.scope}${lb.file ? " in " + lb.file : ""}: ${total(k)} calls`}>
-        <rect x=${p.x} y=${p.y - 13} width=${p.w} height="26" rx="7" />
-        <text x=${p.x + 10} y=${p.y + (lb.file ? -1 : 4)} class="cg-t">${api ? lb.scope + "()" : lb.scope.length > 40 ? "…" + lb.scope.slice(-39) : lb.scope}</text>
-        ${lb.file ? html`<text x=${p.x + 10} y=${p.y + 10} class="cg-s">${lb.file}</text>` : null}
+        <rect x=${p.x} y=${p.y - 15} width=${p.w} height="30" rx="7" />
+        <text x=${p.x + 10} y=${p.y + (lb.file ? -2 : 4)} class="cg-t">${api ? lb.scope + "()" : lb.scope.length > 40 ? "…" + lb.scope.slice(-39) : lb.scope}</text>
+        ${lb.file ? html`<text x=${p.x + 10} y=${p.y + 11} class="cg-s">${lb.file}</text>` : null}
         <text x=${p.x + p.w - 8} y=${p.y + 4} text-anchor="end" class="cg-n">${total(k)}</text></g>`; })}
   </svg></div>`;
 }
@@ -116,7 +116,7 @@ function CallGraph({ links: all }) {
 /* ---------- where bugs came from: changes x bug-introducing commits per file (square-root scales) ---------- */
 function Hotspots({ hot, clock }) {
   const [box, W] = useWidth(300);
-  const H = Math.round(Math.min(440, Math.max(300, W * 0.48))), L = 56, R = 20, T = 20, B = 44;
+  const H = Math.round(Math.min(440, Math.max(300, W * 0.48))), L = 56, R = 20, T = 36, B = 44;
   const maxX = Math.max(...hot.map((h) => h[2]), 1), maxY = Math.max(...hot.map((h) => h[1]), 1);
   const x = (v) => L + Math.sqrt(v / maxX) * (W - L - R), y = (v) => T + (1 - Math.sqrt(v / maxY)) * (H - T - B);
   const med = (arr) => { const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -128,7 +128,7 @@ function Hotspots({ hot, clock }) {
   return html`<div class="chartbox" ref=${box} onPointerLeave=${() => setHov(null)}>
     <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="Files by changes in the last year and by bug-introducing commits; top right are hotspots">
       <rect x=${x(mx)} y=${T} width=${Math.max(0, W - R - x(mx))} height=${Math.max(0, y(my) - T)} fill="var(--heat-hi)" opacity=".07" rx="6" />
-      <text x=${W - R - 8} y=${T + 16} text-anchor="end" class="axis strong">Hotspots: busy and bug-prone</text>
+      <text x=${W - R} y=${T - 14} text-anchor="end" class="axis strong">Hotspots: busy and bug-prone</text>
       <line x1=${x(mx)} x2=${x(mx)} y1=${T} y2=${H - B} stroke="var(--line-2)" stroke-dasharray="3 4" />
       <line x1=${L} x2=${W - R} y1=${y(my)} y2=${y(my)} stroke="var(--line-2)" stroke-dasharray="3 4" />
       <line x1=${L} x2=${W - R} y1=${H - B} y2=${H - B} stroke="var(--line)" />
@@ -140,7 +140,9 @@ function Hotspots({ hot, clock }) {
         return html`<circle key=${h[0]} cx=${x(h[2])} cy=${y(h[1])} r=${r} fill=${hs ? "var(--heat-hi)" : "var(--text-3)"} fill-opacity=${hov === k ? 0.95 : hs ? 0.55 : 0.3}
           stroke=${hov === k ? "var(--text)" : "var(--pane)"} stroke-width="1.5" onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)}
           aria-label=${`${h[0]}: ${h[1]} bug-introducing commits, ${h[2]} changes in the year`} />`; })}
-      ${hot.filter((h) => top.includes(h[0])).map((h) => html`<text key=${"l" + h[0]} x=${x(h[2]) + 14} y=${y(h[1]) + 4} class="axis strong">${h[0].split("/").pop()}</text>`)}
+      ${hot.filter((h) => top.includes(h[0])).map((h) => { const nm = h[0].split("/").pop(), r = 4 + Math.min(10, keys(h).length * 1.5);
+        const left = x(h[2]) + r + 6 + nm.length * 7 > W - R;   // no room on the right: the label goes left of its point
+        return html`<text key=${"l" + h[0]} x=${left ? x(h[2]) - r - 6 : x(h[2]) + r + 6} y=${y(h[1]) + 4} text-anchor=${left ? "end" : "start"} class="axis strong">${nm}</text>`; })}
     </svg>
     ${hv ? html`<div class="tip" style=${{ left: x(hv[2]) / W * 100 + "%", top: y(hv[1]) / H * 100 + "%" }}><b>${hv[0].split("/").pop()}</b>
       <span>${hv[1]} bug-introducing commits · ${hv[2]} changes in the year</span>
@@ -164,7 +166,6 @@ function Export({ repo, files }) {
   return html`<div class="export">
     <button class="btn" onClick=${() => open("claude")}>Export for Claude Code</button>
     <button class="btn ghost" onClick=${() => open("codex")}>Export for Codex</button>
-    <span class="sub">One file a coding agent reads first, instead of crawling ${n(files)} files</span>
     <dialog ref=${ref} class="xp" aria-labelledby="xp-h" onClick=${(e) => e.target === ref.current && ref.current.close()}>
       <div class="xp-h"><div><h2 id="xp-h">${file}</h2><small>Areas, owning teams, hotspots, retiring APIs, who calls them and ready swaps for <code>${repo}</code>.
         ${ready ? ` ${n(body.split("\n").length)} lines, about ${n(Math.round(body.length / 4))} tokens.` : ""} Facts only, no people, no ticket text. Nothing is sent anywhere: you take the file.</small></div>
@@ -176,75 +177,79 @@ function Export({ repo, files }) {
     </dialog></div>`;
 }
 
-/* ---------- what broke and how we fixed it (PLAN §16): real failures, from the reports and the merged fixes ---------- */
-const BROKE = [
-  ["The fact gate read ticket keys as numbers", "Texts for teams fell back to the template 41 of 68 times: each cited a GitHub fix key like #6921, and the gate checked it as a bare number.",
-    "#N is now checked as a ticket key. 0 of 68 fall back, and all 200 planted errors are still caught.", "#122"],
-  ["A retrain crash looked like \"not better, kept\"", "Every way the retrain could fail read as a calm refusal, so a crash or an out-of-memory kill would have alerted nobody.",
-    "The gate exits 3 on a refusal and 99 on nothing new; anything else fails the run and alerts.", "#178"],
-  ["A broken image was one step from serving", "A planted scorer that reads a feature as 0 passed the build.", "The smoke test compares /score with the model pipeline's own risk, so it stops before any push; on main a canary watches 10% of traffic first.", "#157, #181"],
-  ["The endpoint trusted Content-Length", "A negative length was accepted, and an oversized body was refused before it was read, which Windows clients saw as a reset instead of a 413.",
-    "Negative lengths are refused, and the body is drained before the 413.", "#143"],
-  ["Main went red when two PRs met", "Each PR passed alone; together the deployment tests ran where their packages weren't installed.", "Deployment tests run in the model's environment, where their packages are.", "#142"],
-];
-function Broke() {
-  return html`<section class="card" id="broke"><div class="card-h"><h2>What broke, and how we fixed it</h2><small>Real failures from this project, each with the change that fixed it</small></div>
-    <ol class="broke">${BROKE.map(([t, what, fix, pr]) => html`<li key=${t}><b>${t}</b><p>${what}</p><p class="fix"><span class="fx-word">Fix</span>${fix} <span class="mono muted">${pr}</span></p></li>`)}</ol></section>`;
+/* ---------- Home: one repository's overview. Numbers first, then what needs attention (each item opens where the
+   work is), then the views. No pitch, no internals: everything here is something a developer acts on ---------- */
+function Kpi({ v, l, sub, onClick }) {
+  const body = html`<b>${v}</b><span>${l}</span>${sub ? html`<small>${sub}</small>` : null}`;
+  return onClick ? html`<button class="kpi" onClick=${onClick}>${body}</button>` : html`<div class="kpi">${body}</div>`;
 }
 
-const STEPS = [["where", "See where the work is", "Busy areas glow, quiet ones can wait"], ["risk", "Know where bugs hide", "Files that change a lot and break a lot"],
-  ["retiring", "Find what's being retired", "Who still calls the old APIs"], ["push", "Check your first push", "The nine push checks and the model's risk"]];
+function attention(repo, scopes) {
+  const items = [];
+  for (const r of scopes.filter((x) => x.repo === repo.repo && x["stalled teams"] > 0).slice(0, 3))
+    items.push({ dot: "held", title: html`<code>${r.symbol}</code> is being retired, and ${n(r["stalled teams"])} of ${n(r.teams)} ${r.teams === 1 ? "team has" : "teams have"} stalled`,
+      detail: `${n(r["call sites"])} call sites left`, act: "Open the migration", go: ["owner", { symbol: r.symbol, repo: r.repo }] });
+  for (const a of repo.areas.filter((x) => !x.team && x.changes_90 > 0).sort((x, y) => y.changes_90 - x.changes_90).slice(0, 2))
+    items.push({ dot: "wait", title: html`<code>${a.area}</code> has no owning team`, detail: `${n(a.changes_90)} changes in the last 90 days, ${n(a.files)} files`, act: "See the area", area: a });
+  for (const h of repo.hot.slice(0, 2))
+    items.push({ dot: "wait", title: html`<code>${h[0].split("/").pop()}</code> breaks often`, detail: `${n(h[1])} bug-introducing commits, ${n(h[2])} changes in the last year`, act: "See bug hotspots", to: "risk" });
+  return items;
+}
 
 export function Home({ go, params }) {
   const { data: v, error, loading } = useApi("/api/home" + qs({ repo: params.repo }));
+  const sc = useApi("/api/scopes");
   const repo = useMemo(() => v && shape(v), [v]);
   const hottest = (r) => r.areas.reduce((b, a, i) => (a.changes_90 > r.areas[b].changes_90 ? i : b), 0);
   const [selBy, setSel] = useState({});
   const [allAreas, setAllAreas] = useState(false);
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
-  if (!repo.areas.length) return html`<div class="home"><${DataLine} meta=${v.meta} /><p class="empty-note">This repository has no files in the block.</p></div>`;
+  const repos = v.links.map(([, href]) => new URLSearchParams(href.split("?")[1] || "").get("repo")).filter(Boolean);
+  const picker = repos.length > 1 ? html`<label class="repo-pick"><span class="sub">Repository</span><select id="repo" value=${repo.repo} onChange=${(e) => go("home", { repo: e.target.value })}>
+    ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>` : null;
+  if (!repo.areas.length) return html`<div class="home"><div class="page-h"><div><h1>Overview</h1></div>${picker}</div><p class="empty-note">No files to show for this repository yet.</p></div>`;
   const sel = selBy[repo.repo] ?? hottest(repo);
-  const quiet = 1 - repo.touched / repo.files;
-  const busy = [...repo.areas].sort((x, y) => y.changes_90 - x.changes_90).slice(0, 2);
-  const quietBig = repo.areas.filter((a) => !busy.includes(a) && heat(a) < 0.5).sort((x, y) => (y.files - y.touched) - (x.files - x.touched))[0];
+  const pick = (i) => setSel((o) => ({ ...o, [repo.repo]: i }));
   const order = [...repo.areas].sort((x, y) => y.changes_90 - x.changes_90);
   const max90 = Math.max(1, order[0].changes_90);
-  const unowned = repo.areas.filter((a) => !a.team).reduce((s, a) => s + a.files, 0) / repo.files;
-  const jump = (id) => (id === "push" ? go("push") : document.getElementById(id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
-  const repos = v.links.map(([, href]) => new URLSearchParams(href.split("?")[1] || "").get("repo")).filter(Boolean);
-  const kbTotal = repo.kb.reduce((s, r) => s + (r.rows || 0), 0);
+  const owned = repo.areas.filter((a) => a.team).reduce((t, a) => t + a.files, 0) / repo.files;
+  const changes90 = repo.areas.reduce((t, a) => t + a.changes_90, 0);
+  const calls = repo.areas.reduce((t, a) => t + Object.values(a.calls || {}).reduce((u, c) => u + c, 0), 0);
+  const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  const todo = attention(repo, sc.data ? recs(sec(sc.data, "Retiring APIs")) : []);
+  const act = (t) => (t.go ? go(...t.go) : t.area ? (pick(repo.areas.indexOf(t.area)), jump("where")) : jump(t.to));
   return html`<div class="home">
-    <${DataLine} meta=${v.meta} />
-    <section class="hero">
-      ${repos.length > 1 ? html`<label class="repo-pick"><span class="sub">Repository</span><select id="repo" value=${repo.repo} onChange=${(e) => go("home", { repo: e.target.value })}>
-        ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>` : null}
-      <h1><span class="big">${pctOf(quiet)}</span> of ${short(repo.repo)}'s code hasn't changed in a year.</h1>
-      <p>${busy.length > 1 ? html`The work is in <code>${busy[0].area}</code> and <code>${busy[1].area}</code>: start there. ` : null}${quietBig ? html`<code>${quietBig.area}</code> holds ${n(quietBig.files)} files and only ${n(quietBig.touched)} changed, so it can wait.` : null}
-        <span class="muted"> A year here means the year before ${short(repo.repo)}'s latest commit in the block, ${fmt(repo.clock)}.</span></p>
-      <${Export} repo=${repo.repo} files=${repo.files} />
-      <ol class="story">${STEPS.map(([id, t, s], k) => html`<li key=${id}><button onClick=${() => jump(id)}><span class="story-n">${k + 1}</span><span><b>${t}</b><small>${s}</small></span><${Icon} d=${id === "push" ? IC.arrow : IC.down} size=${14} /></button></li>`)}</ol>
-    </section>
+    <div class="page-h">
+      <div><h1>Overview</h1><p class="sub"><span class="mono">${repo.repo}</span> · ${n(repo.files)} files in ${n(repo.areas.length)} areas</p></div>
+      <div class="page-acts">${picker}<${Export} repo=${repo.repo} files=${repo.files} /></div>
+    </div>
+    <div class="kpis">
+      <${Kpi} v=${n(changes90)} l="changes in the last 90 days" sub=${order.length ? html`busiest: <code>${order[0].area}</code>` : null} onClick=${() => jump("where")} />
+      <${Kpi} v=${pctOf(1 - repo.touched / repo.files)} l="of files unchanged in a year" sub="safe to leave for later" />
+      <${Kpi} v=${pctOf(owned)} l="of files have an owning team" sub=${owned < 0.5 ? "most changes have no clear reviewer" : null} onClick=${() => jump("areas")} />
+      ${calls ? html`<${Kpi} v=${n(calls)} l="calls to APIs being retired" sub="still to migrate" onClick=${() => go("retirements")} />`
+        : html`<${Kpi} v=${n(repo.hot.length)} l="files that break often" sub="worth a careful review" onClick=${() => jump("risk")} />`}
+    </div>
+    ${todo.length ? html`<section class="card attention"><div class="card-h"><h2>Needs attention</h2><small>${n(todo.length)} ${todo.length === 1 ? "item" : "items"}, most urgent first</small></div>
+      <div class="list">${todo.map((t, k) => html`<button key=${k} class="row att" onClick=${() => act(t)}>
+        <span class=${"dot " + t.dot} aria-hidden="true"></span><span style=${{ minWidth: 0 }}><span class="name">${t.title}</span><span class="sub">${t.detail}</span></span>
+        <span class="att-act">${t.act}<${Icon} d=${IC.arrow} size=${12} /></span></button>`)}</div></section>` : null}
     <section class="work" id="where">
-      <div class="card map-card"><div class="card-h"><h2>Where the work is</h2><small>${n(repo.files)} files in ${repo.areas.length} areas · select one</small></div>
-        <${Heatmap} repo=${repo} sel=${sel} setSel=${(i) => setSel((o) => ({ ...o, [repo.repo]: i }))} /></div>
+      <div class="card map-card"><div class="card-h"><h2>Where the work is</h2><small>Size: files · colour: share changed in the last year · select an area</small></div>
+        <${Heatmap} repo=${repo} sel=${sel} setSel=${pick} /></div>
       <aside class="card"><${StartHere} a=${repo.areas[sel]} go=${go} repo=${repo.repo} /></aside>
     </section>
-    <section class="problems">
-      <div class="card" id="risk"><div class="card-h"><h2>Where bugs came from</h2><small>${repo.hot.length ? `The ${repo.hot.length} files with the most bug-introducing commits, traced from fixed tickets · hover for the fix keys` : ""}</small></div>
-        ${repo.hot.length ? html`<${Hotspots} hot=${repo.hot} clock=${repo.clock} key=${repo.repo} />` : html`<p class="empty-note">${repo.hotNote || "No bug history for this repository in the block."}</p>`}</div>
-      <div class="card" id="retiring"><div class="card-h"><h2>Who calls out</h2><small>${repo.links.length ? "Methods calling the APIs being retired, two levels deep · hover a method" : ""}</small></div>
-        ${repo.links.length ? html`<${CallGraph} links=${repo.links} key=${repo.repo} />` : html`<p class="empty-note">${repo.graphNote || `${short(repo.repo)} calls none of the APIs being retired, so there's no call graph for it.`}</p>`}</div>
+    <section class=${"problems" + (repo.links.length ? " two" : "")}>
+      <div class="card" id="risk"><div class="card-h"><h2>Bug hotspots</h2><small>${repo.hot.length ? "Files that change a lot and break a lot · hover for the fix tickets" : ""}</small></div>
+        ${repo.hot.length ? html`<${Hotspots} hot=${repo.hot} clock=${repo.clock} key=${repo.repo} />` : html`<p class="empty-note">No bug history for this repository yet.</p>`}</div>
+      ${repo.links.length ? html`<div class="card" id="retiring"><div class="card-h"><h2>Who calls the APIs being retired</h2><small>Methods calling them, two levels deep · hover a method</small></div>
+        <${CallGraph} links=${repo.links} key=${repo.repo} /></div>` : null}
     </section>
-    <section class="card"><div class="card-h"><h2>What each area is doing</h2><small>Busiest first, last 90 days · ${pctOf(unowned)} of files are in areas with no owning team</small></div>
-      <div class="bars">${(allAreas ? order : order.slice(0, 12)).map((a) => { const idx = repo.areas.indexOf(a); return html`<button class="bar-row area-row" key=${a.area} onClick=${() => { setSel((o) => ({ ...o, [repo.repo]: idx })); jump("where"); }} aria-current=${idx === sel ? "true" : "false"}>
+    <section class="card" id="areas"><div class="card-h"><h2>Activity by area</h2><small>Busiest first, last 90 days · select one to see it above</small></div>
+      <div class="bars">${(allAreas ? order : order.slice(0, 12)).map((a) => { const idx = repo.areas.indexOf(a); return html`<button class="bar-row area-row" key=${a.area} onClick=${() => { pick(idx); jump("where"); }} aria-current=${idx === sel ? "true" : "false"}>
         <span class="bar-label mono">${a.area}</span><span class="bar-track"><span class="bar-fill" style=${{ width: a.changes_90 / max90 * 100 + "%" }}></span></span>
-        <span class="bar-val">${n(a.changes_90)}</span><span class="sub">${a.team || "unowned"}</span></button>`; })}</div>
+        <span class="bar-val">${n(a.changes_90)}</span><span class="sub">${a.team || "no owning team"}</span></button>`; })}</div>
       ${order.length > 12 ? html`<button class="btn ghost more" onClick=${() => setAllAreas(!allAreas)}>${allAreas ? "Show the busiest 12" : `Show all ${n(order.length)} areas`}</button>` : null}</section>
-    <${Broke} />
-    ${repo.kb.length ? html`<section aria-label="What Meridian has read"><div class="kb-strip">
-      ${[...repo.kb].sort((a, b) => b.rows - a.rows).slice(0, 7).map((r) => html`<div key=${r.table}><b>${n(r.rows)}</b><span class="mono">${r.table}</span></div>`)}
-      <div><b>${n(kbTotal)}</b><span>rows in ${repo.kb.length} tables</span></div></div>
-      ${repo.kbNote ? html`<p class="sub kb-note">${repo.kbNote}</p>` : null}</section>` : null}
   </div>`;
 }

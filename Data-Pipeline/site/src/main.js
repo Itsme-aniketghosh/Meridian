@@ -9,9 +9,26 @@ import { html, useApi, sec, recs, n, fmt, short, Icon, IC, Logo } from "./lib.js
 import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
 
-// ?theme=light|dark pins a theme (a projector, a screenshot); otherwise the system's choice
+// The theme: ?theme=light|dark pins one (a projector, a screenshot); else the visitor's own pick from the sidebar,
+// kept in this browser; else the system's choice. Storage can be off (a private window): then it lasts the visit
+const THEME_KEY = "meridian-theme", THEMES = ["light", "dark"];
 const pinned = new URLSearchParams(location.search).get("theme");
-if (pinned === "light" || pinned === "dark") document.documentElement.dataset.theme = pinned;
+let saved = null;
+try { saved = localStorage.getItem(THEME_KEY); } catch { /* no storage: the system's choice */ }
+const startTheme = THEMES.includes(pinned) ? pinned : THEMES.includes(saved) ? saved : null;
+if (startTheme) document.documentElement.dataset.theme = startTheme;
+const shownTheme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+function ThemeSwitch() {
+  const [theme, setTheme] = useState(shownTheme);
+  const pick = (t) => {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch { /* no storage: this visit only */ }
+    setTheme(t);
+  };
+  return html`<div class="seg theme-switch" role="group" aria-label="Theme">${[["light", "Light"], ["dark", "Dark"]].map(([k, l]) =>
+    html`<button key=${k} aria-pressed=${theme === k} onClick=${() => pick(k)}>${l}</button>`)}</div>`;
+}
 
 const ARG = { owner: "symbol", team: "team", push: "sha" };
 function parse() {
@@ -84,7 +101,7 @@ function App() {
       <label class="role"><span class="group" style=${{ padding: 0 }}>Your views as</span>
         <select id="role" value=${role} onChange=${(e) => { setRole(e.target.value); go(ROLES[e.target.value][1][0]); }}>${Object.entries(ROLES).map(([k, [l]]) => html`<option key=${k} value=${k}>${l}</option>`)}</select></label>
       <div class="nav">${ROLES[role][1].map(navLink)}</div>
-      <div class="side-foot">${meta ? html`<span>Block <code>${meta.run_id.slice(0, 8)}</code> · ${fmt(meta.snapshot_at)}</span>` : null}<span>Read-only · teams only, never people</span></div>
+      <div class="side-foot"><${ThemeSwitch} /><span>Read-only · teams only, never people</span></div>
     </nav>
     <main>
       <div class="top">${path.map((c, k) => html`<${React.Fragment} key=${k}>${k ? html`<span class="sep">/</span>` : null}${k === path.length - 1 ? html`<b>${c}</b>` : html`<span>${c}</span>`}</${React.Fragment}>`)}</div>

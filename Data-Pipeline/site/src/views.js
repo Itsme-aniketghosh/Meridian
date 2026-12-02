@@ -30,7 +30,7 @@ export function Retirements({ go, params }) {
           ${rows.length ? rows.map((r, idx) => html`<button key=${r.repo + r.symbol} class="row c-scope" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => open(idx)}>
             <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}</span></span>
             <${Status} s=${r.status} since=${r["stalled teams"] ? `${n(r["stalled teams"])} of ${n(r.teams)}` : ""} />
-            <span class="r">${n(r["call sites"])}</span><span class="r muted">${n(r.teams)}</span></button>`) : html`<p class="empty">No retiring API has call sites in this block.</p>`}
+            <span class="r">${n(r["call sites"])}</span><span class="r muted">${n(r.teams)}</span></button>`) : html`<p class="empty">No API being retired has call sites left.</p>`}
         </div></div>
     </div>
     <aside class="peek" aria-live="polite">${m ? html`<${StaffPeek} key=${m.repo + m.symbol} m=${m} go=${go} />` : null}</aside>
@@ -43,9 +43,9 @@ function StaffPeek({ m, go }) {
     <div class="pk-title"><h2><code>${m.symbol}</code> <span class="muted mono" style=${{ fontSize: "13px", fontWeight: 400 }}>· ${m.repo}</span></h2></div>
     <div class="acts" style=${{ flexWrap: "wrap" }}><button class="btn" onClick=${() => go("owner", { symbol: m.symbol, repo: m.repo })}>Open the migration <kbd>↵</kbd></button>
       <button class="btn ghost" onClick=${() => go("tickets", { repo: m.repo, symbol: m.symbol })}>Ticket tools</button></div>
-    ${loading ? html`<${Loading} what="Reading this API's rows" />` : error ? html`<${Failed} error=${error} />` : html`
+    ${loading ? html`<${Loading} what="Loading this API" />` : error ? html`<${Failed} error=${error} />` : html`
       ${v.meta.data === "fixture" ? html`<${DataLine} meta=${v.meta} />` : null}
-      ${v.sections.filter((s) => s.rows ? s.rows.length || more : true).map((s) => html`<${Section} key=${s.title} s=${s} max=${6} />`)}
+      ${v.sections.filter((s) => s.title !== "Link coverage" && (s.rows ? s.rows.length || more : true)).map((s) => html`<${Section} key=${s.title} s=${s} max=${6} />`)}
       ${v.sections.some((s) => s.rows && !s.rows.length) ? html`<button class="btn ghost" onClick=${() => setMore(!more)}>${more ? "Hide empty checks" : `Show the ${v.sections.filter((s) => s.rows && !s.rows.length).length} checks with nothing to report`}</button>` : null}`}
   </div>`;
 }
@@ -84,7 +84,7 @@ export function Migration({ go, params }) {
             <span class="r">${n(x.left)}</span><${Status} s=${x.status} since=${x["days since a change"] != null ? `${n(x["days since a change"])}d` : ""} />
             <span class="sub" style=${{ whiteSpace: "normal" }}>${x["waiting on"] || "–"}</span></button>`)}</div></div>
       <div class="section"><div class="section-h"><h2>Will it leave on time?</h2></div>
-        <p class="empty-note">No burn-down yet: the block holds one snapshot, and a burn-down needs the call sites removed between two. The refresh job's next blocks will draw it.</p></div>
+        <p class="empty-note">Not enough history yet to draw a burn-down: it needs the call sites removed over a few weeks.</p></div>
     </div>
     <aside class="peek" aria-live="polite">${t ? html`<div class="peek-in" key=${t.team}>
       <div class="pk-title"><${Status} s=${t.status} /><h2>${t.team}</h2><span class="sub">${n(t.left)} call sites left${t["days since a change"] != null ? ` · no change in ${n(t["days since a change"])} days` : ""}</span></div>
@@ -93,14 +93,17 @@ export function Migration({ go, params }) {
     </div>` : null}</aside>
   </div>`;
 }
+/* the stored note says "in the auditor's order" (docs/model/agents/decisions.md: never "most likely first"); a team
+   lead reads it, so the screen and the copy say the same thing in plain words */
+const plain = (body) => body.replace("in the auditor's order", "in the order Meridian checks them");
 function Reasons({ t }) {
   const [copied, copy] = useCopy();
   const list = (t.facts && t.facts.reasons) || [];
   return html`<div>
     ${list.length ? html`<div class="reasons">${list.map((r, k) => html`<div class="reason" key=${r.reason}><div class="reason-h"><span style=${{ color: "var(--text)" }}>${k + 1}. ${r.reason}</span><span class="muted">${n(r.evidence)} ${r.evidence === 1 ? "piece" : "pieces"} of evidence</span></div></div>`)}
-      <p class="sub" style=${{ whiteSpace: "normal" }}>In the auditor's order. Reasons, never probabilities.</p></div>` : null}
-    <div class="note"><div class="body">${t.body}</div><div class="src">${t.source === "template" ? "Template" : "LLM · passed the gate"}${t.model ? " · " + t.model : ""}</div>
-      <div class="acts"><${CopyBtn} text=${t.body} id="note" label="Copy note" copied=${copied} copy=${copy} /></div></div>
+      <p class="sub" style=${{ whiteSpace: "normal" }}>In the order Meridian checks them: reasons, not likelihoods.</p></div>` : null}
+    <div class="note"><div class="body">${plain(t.body)}</div>
+      <div class="acts"><${CopyBtn} text=${plain(t.body)} id="note" label="Copy note" copied=${copied} copy=${copy} /></div></div>
   </div>`;
 }
 
@@ -131,7 +134,7 @@ export function Team({ go, params }) {
     </div>
     <aside class="peek"><div class="peek-in">
       <div class="pk-title"><h2>Tickets for ${short(params.team)}</h2><span class="sub" style=${{ whiteSpace: "normal" }}>Copy a draft or rewrite into your tracker; Meridian reads what happens to it</span></div>
-      ${tix.loading ? html`<${Loading} what="Reading ticket tools" />` : mine.some((s) => s.texts.length) ? mine.filter((s) => s.texts.length).map((s) => html`<${Section} key=${s.title} s=${s} />`) : html`<p class="empty-note">No ticket suggestions for this team on this block.</p>`}
+      ${tix.loading ? html`<${Loading} what="Reading ticket tools" />` : mine.some((s) => s.texts.length) ? mine.filter((s) => s.texts.length).map((s) => html`<${Section} key=${s.title} s=${s} />`) : html`<p class="empty-note">No ticket suggestions for this team.</p>`}
     </div></aside>
   </div>`;
 }
@@ -145,6 +148,13 @@ const EXAMPLES = [
   ["apache/spark", "f7d47e83ce524b88939c3d33168c199a136dabb6", "a typical change"],
   ["apache/spark", "5fff2427ccb8183e66b9ad095ae6376515e993bc", "a one-line change"],
 ];
+/* The score as a reviewer reads it: a priority and a plain reason, never the model's numbers (a ranking among past
+   Spark changes, so the bands are shares of them: the top fifth is high, the bottom two fifths low) */
+function priority(p) {
+  if (p >= 0.8) return { word: "High", dot: "held", how: "review closely" };
+  if (p >= 0.4) return { word: "Medium", dot: "wait", how: "a normal review" };
+  return { word: "Low", dot: "ok", how: "a light review is enough" };
+}
 export function Push({ go, params }) {
   const list = useApi("/api/push");
   const pushes = list.data ? recs(sec(list.data, "Pushes")) : [];
@@ -166,24 +176,25 @@ export function Push({ go, params }) {
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${list.data.meta} />
-      <${Head} title="Check a push" sub="Before you merge: the nine push checks run against the codebase, and the model ranks how likely the push is to bring a bug. The checks write notes; they never block a merge." />
+      <${Head} title="Check a push" sub="Before you merge: nine checks look at what your push touches, and a review priority says how closely to review it. They leave notes; they never block a merge." />
       <div class="section"><div class="section-h"><h2>Pushes with notes</h2><small>Checked on every push; pick one</small></div>
         <div class="list" role="radiogroup" aria-label="Pushes">${pushes.map((p) => html`<label class="push" key=${p.push}>
           <input type="radio" name="push" checked=${sha === p.push} onChange=${() => go("push", { sha: p.push }, true)} />
-          <span class="name"><code>${p.push}</code></span><span class="sub" style=${{ gridColumn: 3, gridRow: 1 }}>${n(p.notes)} ${p.notes === 1 ? "note" : "notes"}</span><span class="sub">base run ${p["base run"]}</span></label>`)}</div></div>
-      ${notes ? html`<div class="section"><div class="section-h"><h2>The checks</h2><small>${notes.note}</small></div>
+          <span class="name"><code>${p.push}</code></span><span class="sub" style=${{ gridColumn: 3, gridRow: 1 }}>${n(p.notes)} ${p.notes === 1 ? "note" : "notes"}</span></label>`)}</div></div>
+      ${notes ? html`<div class="section"><div class="section-h"><h2>The checks</h2><small>Run on every push; they never block a merge</small></div>
         <div class="list">${Object.entries(CHECKS).map(([k, nm]) => { const hit = notes.rows.filter((r) => r[0] === k);
           return html`<div class="row checks" key=${k} style=${{ cursor: "default" }}><code class="muted">${k}</code>
             <span style=${{ minWidth: 0 }}><span class="name" style=${{ fontWeight: 500 }}>${nm}</span>${hit.map((r, j) => html`<span key=${j} class="sub mono" style=${{ whiteSpace: "normal" }}>${r[2]} · ${r[3]}</span>`)}</span>
             <span class=${"chk " + (hit.length ? "info" : "pass")}>${hit.length ? "Note" : "Passed"}</span></div>`; })}</div></div>` : one.loading ? html`<${Loading} what="Reading the notes" />` : null}
     </div>
     <aside class="peek" aria-live="polite"><div class="peek-in">
-      <div class="pk-title"><h2>The model's risk</h2><span class="sub" style=${{ whiteSpace: "normal" }}>Live from the scoring service. A ranking, never a verdict: P9 alerts on lines × files, since the model can't reach the 0.80 precision bar.</span></div>
+      <div class="pk-title"><h2>Review priority</h2><span class="sub" style=${{ whiteSpace: "normal" }}>How closely to review a Spark change, learned from which past changes later needed a bug fix. A suggestion for the reviewer: it never blocks a merge.</span></div>
       <label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
         ${EXAMPLES.map(([r, c, why], k) => html`<option key=${c} value=${k}>${r} ${c.slice(0, 7)} · ${why}</option>`)}</select></label>
       <div><button class="btn" onClick=${run} disabled=${score.loading}>${score.loading ? "Scoring…" : "Score it"}</button></div>
-      ${s ? html`<div class="score"><b>${s.risk.toFixed(2)}</b><span class="muted">risk · higher than ${Math.round(s.percentile_val * 100)}% of validation commits</span></div>
-        <dl class="kv"><dt>P9, lines × files</dt><dd>${s.p9.alert ? "above the line: a note for the reviewer" : "below the line"}</dd><dt>Model</dt><dd class="mono">${s.model.version.slice(0, 7)} · md5 ${s.model.md5.slice(0, 8)}</dd></dl>`
+      ${s ? html`<div class="score"><b>${priority(s.percentile_val).word}</b><span class="status"><span class=${"dot " + priority(s.percentile_val).dot} aria-hidden="true"></span><span class="word">${priority(s.percentile_val).how}</span></span></div>
+        <p class="sub" style=${{ whiteSpace: "normal" }}>More likely to bring a bug than ${Math.round(s.percentile_val * 100)} of every 100 past Spark changes.</p>
+        <dl class="kv"><dt>Size</dt><dd>${s.p9.alert ? "Large: touches many lines across many files, so ask for a second reviewer" : "Usual size for this codebase"}</dd></dl>`
         : score.error ? html`<div class="state err" role="alert">${score.error}</div>` : null}
       <p class="sub" style=${{ whiteSpace: "normal" }}>No LLM is involved in checking a push.</p>
     </div></aside>
