@@ -271,7 +271,8 @@ class ServiceAlerts(unittest.TestCase):
         # Google: a period of 1, 5, 10 or 15 minutes, a timeout of at most 60 s and within it, at least 3 locations
         period = self.alerts["uptime_period_s"]
         self.assertIn(period, (60, 300, 600, 900))
-        self.assertLessEqual(self.cfg["services"]["risk"]["timeout_s"], min(60, period))
+        for service in ("risk", "views"):
+            self.assertLessEqual(self.cfg["services"][service]["timeout_s"], min(60, period), service)
         regions = set(self.alerts["uptime_regions"])
         self.assertLessEqual(regions, {"USA", "USA_OREGON", "USA_IOWA", "USA_VIRGINIA", "EUROPE", "SOUTH_AMERICA",
                                        "ASIA_PACIFIC"})
@@ -279,8 +280,32 @@ class ServiceAlerts(unittest.TestCase):
 
     def test_every_alert_pages_the_channels(self):
         # each policy pages local.alert_channels, never a list of its own: an empty one would page nobody
-        self.assertEqual(len(re.findall(r'^resource "google_monitoring_alert_policy"', self.tf, re.M)), 5)
-        self.assertEqual(len(re.findall(r"notification_channels\s*=\s*local\.alert_channels\n", self.tf)), 5)
+        self.assertEqual(len(re.findall(r'^resource "google_monitoring_alert_policy"', self.tf, re.M)), 6)
+        self.assertEqual(len(re.findall(r"notification_channels\s*=\s*local\.alert_channels\n", self.tf)), 6)
+
+    def test_the_website_has_its_own_uptime_check_and_alert(self):
+        # views.yml's smoke test's call, which needs the block; its answer must be the real block's, never the
+        # fixture's (views.py's meta.data), and not tied to the run_id: a change of block applies before views.yml
+        # ships it, so a run_id match would page in between
+        check = self.tf.split('resource "google_monitoring_uptime_check_config" "views"', 1)[1].split("\nresource ")[0]
+        self.assertRegex(check, r'path\s*=\s*"/api/home"')
+        self.assertIn('caller(url, "/api/home"', (DEPLOY / "views_smoke.py").read_text(encoding="utf-8"))
+        self.assertRegex(check, r'content\s*=\s*"\\"data\\": \\"real\\""')
+        views = (REPO / "Data-Pipeline" / "meridian" / "views.py").read_text(encoding="utf-8")
+        self.assertIn('"data": "fixture" if self.fixture else "real"', views)
+        self.assertNotIn("run_id", check)
+        self.assertRegex(check, r'timeout\s*=\s*"\$\{local\.views\.timeout_s\}s"')
+        self.assertIn('trimprefix(google_cloud_run_v2_service.views.uri, "https://")', check)
+        # its alert reads only that check, so the endpoint's /health can't hide a broken website, and it fires the way
+        # the endpoint's does (2 or more regions)
+        alert = self.tf.split('resource "google_monitoring_alert_policy" "views_down"', 1)[1].split("\nresource ")[0]
+        self.assertIn("google_monitoring_uptime_check_config.views.uptime_check_id", alert)
+        self.assertNotIn("google_monitoring_uptime_check_config.health", alert)
+
+        def condition(name):
+            block = self.tf.split(f'resource "google_monitoring_alert_policy" "{name}"', 1)[1].split("\nresource ")[0]
+            return re.search(r"condition_threshold \{.*?\n    \}", block, re.S).group(0)
+        self.assertEqual(condition("views_down").replace("config.views.", "config.health."), condition("down"))
 
     def test_the_drift_alert_matches_the_jobs_log_line(self):
         # D5: the refresh job logs event "drift" with D2's retrain flag; the log-based alert matches both fields

@@ -75,6 +75,8 @@ resource "terraform_data" "team_guard" {
     google_monitoring_alert_policy.slow,
     google_monitoring_alert_policy.job_failed,
     google_monitoring_alert_policy.drift,
+    google_monitoring_uptime_check_config.views,
+    google_monitoring_alert_policy.views_down,
     google_cloud_run_v2_job_iam_member.refresh_developers,
     google_service_account_iam_member.refresh_developers,
     google_artifact_registry_repository_iam_member.refresh_developers,

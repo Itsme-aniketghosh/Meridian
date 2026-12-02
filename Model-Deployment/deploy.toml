@@ -173,7 +173,8 @@ error_rate = 0.01
 error_window_min = 10   # the 5xx and p95 alerts look at the last 10 minutes
 p95_latency_s = 2
 cold_start_s = 15       # PLAN §6's bar: a line on the dashboard's cold-start chart, not an alert
-uptime_period_s = 300   # /health from each region every 5 min: about 26,000 checks a month, of 1 million free
+uptime_period_s = 300   # each uptime check (/health, the website's /api/home) from each region every 5 min:
+                        # about 26,000 checks a month each, of 1 million free
 uptime_regions = ["USA_OREGON", "USA_IOWA", "USA_VIRGINIA"]   # Google's minimum is 3 locations
 
 [slo]   # S6's SLO and cost panel (infra/terraform/dashboard.tf): the plan's bars as budgets over a rolling window. The
