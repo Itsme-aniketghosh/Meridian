@@ -9,7 +9,7 @@ How to stand up Meridian's phase-3 system on your own Google Cloud project, from
 | The risk endpoint | Cloud Run service `meridian-risk`: `GET /health`, `POST /score`, public, 0–2 instances. It serves the champion model, baked into its image and md5-checked at build and at start | [bootstrap.sh](bootstrap.sh), with [serve/Dockerfile](serve/Dockerfile) |
 | The infrastructure | Buckets, the image registry, service accounts, Workload Identity, Secret Manager names, the budget, Cloud Scheduler, the Airflow VM | [infra/terraform](../infra/terraform/README.md) |
 | The refresh job | Cloud Run job `meridian-refresh` and its daily trigger, created **paused**, on Google's placeholder image | Terraform; its real image is a [next step](#next-steps) |
-| Monitoring | An uptime check on `/health` from 3 US regions, 5 alerts (down, 5xx, p95 latency, job failed, drift), a dashboard with the SLO and cost panel | [monitoring.tf](../infra/terraform/monitoring.tf), [dashboard.tf](../infra/terraform/dashboard.tf) |
+| Monitoring | Uptime checks on `/health` and the website's `/api/home` from 3 US regions, 6 alerts (down, website down, 5xx, p95 latency, job failed, drift), a dashboard with the SLO and cost panel | [monitoring.tf](../infra/terraform/monitoring.tf), [dashboard.tf](../infra/terraform/dashboard.tf) |
 | Slack | Optional: your webhook stored in Secret Manager for the refresh job; Cloud Monitoring's Slack channel is connected in the console | bootstrap.sh, then [by hand](#next-steps) |
 | Deploys after the first | [deploy.yml](../.github/workflows/deploy.yml): build, no-traffic revision, smoke test, canary, traffic, rollback, Slack. It runs on the team's project only ([why](#what-a-fresh-project-doesnt-get-yet)) | GitHub Actions |
 

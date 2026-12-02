@@ -46,7 +46,7 @@ flowchart LR
   cache -->|"baked into the image"| dep
   job -->|"D2: drift + decay"| mon[("GCS: monitor reports")]
   job -->|"retrain due, switch on"| refit["model.refresh --refit<br/>stops after the gate"]
-  logs --> cm["Cloud Monitoring<br/>uptime, 5 alerts, SLO and cost panel"]
+  logs --> cm["Cloud Monitoring<br/>uptime, 6 alerts, SLO and cost panel"]
   cm --> slack["Slack #meridian-alerts"]
   dep --> slack
   job --> slack
@@ -220,8 +220,8 @@ Source: `RESULTS.md` §6 (1,000 bootstrap reps). The signed run uses model.toml'
 
 `infra/terraform/monitoring.tf` and `dashboard.tf`, applied Nov 24 (#160, #171):
 
-- **Uptime check** on `/health` from 3 US regions every 5 minutes (about 26,000 checks a month, of 1 million free).
-- **5 alerts:** `/health` failing from 2+ regions; 5xx above 1% over 10 minutes; p95 above 2 s over 10 minutes; a refresh execution failing; drift found (log-based, on the job's D5 line). An alert closes within 30 minutes once its data stops, so the next failure pages again.
+- **Uptime checks** on `/health` and on the website's `/api/home` from 3 US regions every 5 minutes (about 52,000 checks a month, of 1 million free).
+- **6 alerts:** `/health` failing from 2+ regions; the website's `/api/home` failing from 2+ regions; 5xx above 1% over 10 minutes; p95 above 2 s over 10 minutes; a refresh execution failing; drift found (log-based, on the job's D5 line). An alert closes within 30 minutes once its data stops, so the next failure pages again.
 - **SLO and cost panel**, the dashboard's top row over 7 days: error budget (99% of requests not 5xx), latency budget (95% within 2 s), cost per 1,000 scores at us-east1 list prices before the free tier, scores answered. Below it: latency p50/p95 against 2 s, cold starts against 15 s, instances against the max of 2, scores per hour by model version (a canary shows two), refresh runs by outcome, drift checks by verdict.
 - **Known limits:** the 5xx and p95 alerts and both SLOs also count the uptime check's `/health` calls and revisions with no traffic, since Cloud Run's metrics can't tell paths apart; a failed smoke test on a no-traffic revision can page. Until real traffic comes, cost per 1,000 scores reads high, because the uptime checks' cost is spread over very few scores (#171).
 - TODO(S6 monitoring): a screenshot of the dashboard's top row into `figures/`, taken after the live session so the canary shows two model versions.

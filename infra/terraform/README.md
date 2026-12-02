@@ -14,7 +14,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Workload Identity: GitHub Actions on this repository's main branch only | `workload_identity`: pool `github`, provider `meridian` (phase 2's, adopted) | `model.yml`, `deploy.yml` |
 | Secret Manager: the names only, stored in us-east1 | `secrets`: `MERIDIAN_SLACK_WEBHOOK`, `MERIDIAN_GITHUB_DISPATCH` | S7, D3 |
 | Budget: $25 for Nov 17 – Dec 7, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
-| An uptime check on `/health` from 3 US regions every 5 minutes, and 5 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
+| Uptime checks on the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and 6 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
 | A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 4 log-based metrics from the D5 lines ([Dashboard](#dashboard-slos-and-cost-s6)) | `slo`, `cost` | S6 |
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
 | Access for the people who deploy and run the refresh job by hand: that job, not the project ([Add or remove a person](#add-or-remove-a-person)) | `refresh_developers` in `terraform.tfvars`, so no email is in git | S4 |
@@ -197,11 +197,12 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 
 ## Alerts (S6)
 
-`monitoring.tf` checks `/health` from 3 US regions every 5 minutes and pages on PLAN §5's service rules. Every threshold from the plan is in `deploy.toml` `[service_alerts]`; the rest are Google's usual settings, such as the uptime alert's 2 regions.
+`monitoring.tf` checks the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and pages on PLAN §5's service rules. Every threshold from the plan is in `deploy.toml` `[service_alerts]`; the rest are Google's usual settings, such as the uptime alert's 2 regions.
 
 | Alert | Fires when |
 |---|---|
 | `meridian-risk: /health failing` | `/health` fails from 2 or more regions |
+| `meridian-views: /api/home failing` | the website's `/api/home` fails from 2 or more regions: no answer, not 2xx, or an answer without the real block's data |
 | `meridian-risk: 5xx above 1% of requests` | over the last 10 minutes |
 | `meridian-risk: p95 latency above 2 s` | over the last 10 minutes; container start-up isn't counted |
 | `meridian-refresh failed` | an execution of the job fails |
@@ -210,8 +211,8 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **An alert closes within 30 minutes** once its data stops (missing data counts as resolved), so the next failure pages again. Google's default would keep it open 7 days.
 - **The 5xx and p95 alerts count the uptime check's own `/health` calls too:** Cloud Run's metrics can't tell paths apart. They also count revisions with no traffic, so a smoke test that fails on one (`deploy.yml`) can page.
 - **Cost: $0.**
-  - The uptime check runs about 26,000 times a month, and Google gives each project 1 million.
-  - Google charges nothing for alerting until at least Sept 1, 2027. After that it's about $0.35 a month per alert, except the uptime alert.
+  - The two uptime checks run about 52,000 times a month, and Google gives each project 1 million.
+  - Google charges nothing for alerting until at least Sept 1, 2027. After that it's about $0.35 a month per alert, except the uptime alerts.
 - **Cold start** (≤ 15 s, PLAN §6) is a chart on the dashboard, not an alert. The uptime check keeps an instance warm, so cold starts are rare: the 15 s bar needs a deliberate test.
 - **Alerts never retrain:** that's the refresh job's decision (S4, S5).
 
@@ -242,7 +243,7 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
   - latency p50 and p95 against 2 s, and cold starts against PLAN §6's 15 s;
   - instances against the max of 2, scores per hour by model version (a canary shows two), and `/health` by region;
   - refresh-job runs by outcome, drift checks by verdict, and billable seconds of the service and the job;
-  - the incidents from the 5 alerts.
+  - the incidents from the endpoint's and the job's 5 alerts (the website's alert pages the same channels, but this dashboard is the endpoint's).
 - **Cost per 1,000 scores** is `1000 × (billable instance seconds × (CPU × vCPU price + GiB × memory price) + requests × request price) ÷ scores`.
   - The prices are `deploy.toml` `[cost]`: us-east1, request-based billing, from Google's pricing page on Nov 24.
   - It's before the free tier, which makes the real bill $0, so it shows what the scores would cost at scale.
@@ -262,6 +263,9 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **Public, at most 2 instances**, like the endpoint. It starts on Google's placeholder image; `views.yml` ships the real one (a no-traffic revision, a smoke test on the real block, then 100%, or a rollback) and sets `MERIDIAN_RUN_ID` and `MERIDIAN_BLOCK_URI`. Terraform leaves the image, the variables and traffic to it.
 - **Its own account** reads its block (`[services.views] block_object`, under `blocks/`, by name; `start.py` copies it at start), lists and reads the monitor bucket's D2 reports and views `meridian-risk` for the system panel. Nothing in the cache bucket.
 - **CORS for `/score`:** `deploy.yml` reads the website's URLs and sets `MERIDIAN_CORS_ORIGINS` on each new `meridian-risk` revision, so it reaches the live one with the next `deploy.yml` run.
+- **An uptime check and an alert** (`monitoring.tf`): `/api/home` from 3 regions every 5 minutes, the call `views.yml`'s smoke test makes. Its answer must carry the real block's data (`"data": "real"`, not the fixture), and the alert pages when 2 or more regions fail ([Alerts](#alerts-s6)). It doesn't check the `run_id`: a change of block is applied first (the read grant names one object), so a run_id check would page until `views.yml` shipped it.
+  - A new instance takes about 50 s to answer: the block's copy (~9 s for 668 MB), then the views' texts (~40 s). The checks keep one up, so a visitor rarely waits for that. A check that lands on a start can time out in its region; the alert needs 2.
+  - No 5xx or p95 alert, chart or SLO watches the website: those are the endpoint's.
 
 ## Warm instances (the expo)
 

@@ -1,13 +1,15 @@
-# S6, Cloud Monitoring (PLAN §5 and §6): an uptime check on /health and the service alerts. They page Slack and the
-# team's emails, and never retrain. Every threshold from the plan is deploy.toml's [service_alerts] (D4); the rest
-# are Google's usual settings (the uptime alert's 2 regions, the windows below).
-# Cost: $0. The uptime check runs about 26,000 times a month, of 1 million free per project, and Google charges
-# nothing for alerting until at least Sept 1, 2027 (then about $0.35 a month per alert, the uptime one excepted).
+# S6, Cloud Monitoring (PLAN §5 and §6): an uptime check on the endpoint's /health and the service alerts, and one
+# on the website's /api/home with its own alert. They page Slack and the team's emails, and never retrain. Every
+# threshold from the plan is deploy.toml's [service_alerts] (D4); the rest are Google's usual settings (the uptime
+# alerts' 2 regions, the windows below).
+# Cost: $0. The two uptime checks run about 52,000 times a month, of 1 million free per project, and Google charges
+# nothing for alerting until at least Sept 1, 2027 (then about $0.35 a month per alert, the uptime ones excepted).
 
 locals {
   alerts    = local.cfg.service_alerts
   window    = "${local.alerts.error_window_min * 60}s"
   risk_name = google_cloud_run_v2_service.risk.name
+  site_name = google_cloud_run_v2_service.views.name
   job_name  = google_cloud_run_v2_job.refresh.name
   revisions = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"${local.risk_name}\""
 
@@ -107,6 +109,78 @@ resource "google_monitoring_alert_policy" "down" {
     content   = <<-EOT
       `${local.risk_name}`'s `/health` fails from 2 or more regions, so callers can't reach `/score` (D1).
       A deploy that broke it rolls back by itself (deploy.yml). Otherwise, read the service's logs in Cloud Run.
+    EOT
+  }
+
+  depends_on = [google_project_service.api]
+}
+
+# The website (S9, S11): /api/home from each region every uptime_period_s, the call views.yml's smoke test makes. It
+# answers only once the block is up, and its answer must carry views.py's "data": "real" (not the fixture), so a
+# broken image or block fails it. Not the run_id: a change of block applies first (views.tf reads one object), and the
+# check would fail until views.yml shipped it. A new instance takes ~50 s to answer (the block's copy, ~9 s, then the
+# views' texts, ~40 s), within the service's 60 s timeout; one check that times out on a start fails one region, and
+# the alert needs 2. The checks also keep an instance up between visits, billed only for each cached answer (cpu_idle)
+resource "google_monitoring_uptime_check_config" "views" {
+  display_name     = "${local.site_name} /api/home"
+  period           = "${local.alerts.uptime_period_s}s"
+  timeout          = "${local.views.timeout_s}s"
+  selected_regions = local.alerts.uptime_regions
+
+  http_check {
+    path           = "/api/home" # views.py's home API, which reads the block
+    port           = 443
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  content_matchers {
+    content = "\"data\": \"real\"" # meta.data in views.py's answers; "fixture" when it serves example data
+    matcher = "CONTAINS_STRING"
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = local.project
+      host       = trimprefix(google_cloud_run_v2_service.views.uri, "https://")
+    }
+  }
+
+  depends_on = [google_project_service.api]
+}
+
+resource "google_monitoring_alert_policy" "views_down" {
+  display_name          = "${local.site_name}: /api/home failing"
+  combiner              = "OR"
+  severity              = "CRITICAL"
+  notification_channels = local.alert_channels
+
+  conditions {
+    display_name = "/api/home fails from 2 or more regions"
+    condition_threshold {
+      filter          = "resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"${google_monitoring_uptime_check_config.views.uptime_check_id}\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      duration        = "60s"
+      aggregations {
+        alignment_period     = "1200s"
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.host"]
+      }
+    }
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      `${local.site_name}`'s `/api/home` fails from 2 or more regions (no answer, not 2xx, or not the real block's data): the website is down for its visitors.
+      A views.yml deploy that broke it rolls back by itself. Otherwise, read the service's logs in Cloud Run (start.py logs the block's copy).
     EOT
   }
 
