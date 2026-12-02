@@ -449,3 +449,22 @@ After #201 (`views.tf`, Score it's risk URL, CORS) and #202 (Rochan: the Airflow
 **Left as it is:** `meridian-risk-00006-cab` keeps its public tag `p-85b4684ae336` (the planted slow image) until after the expo, for the system panel's deploy history (Utkarsh, Dec 1). The failed `meridian-views-00004-fim` keeps its tag `s-d7377d1b6657` at 0%: it never became ready, so its URL serves nothing.
 
 **Main vs live:** a full plan from main `f5145a8` plus this PR's `views.tf` (the block grant is that one object, as applied Nov 29) and a `views_urls` output: **No changes. Your infrastructure matches the configuration.**
+
+## 18. The website as a product, and an end-to-end check of what each role sees (Dec 1–2)
+
+**Deploys, `views.yml` by hand on main** (Utkarsh): #204 (Home as an overview, no internals on screen, review priority, light/dark switch) → `meridian-views-00007-xez`, 100% after 113 s. #205 (My work by team and level, the demo's welcome screen) → `meridian-views-00009-qux`, 100% after 124 s. Both checked on the project-number URL: the welcome screen, a role and team picked, My work, no internal terms on any page. PASS.
+
+**End-to-end check, every team in every role** (local site on the same indexed block; the test reads expectations from the API, never from the site's code):
+
+| Step | What | Result | Verdict |
+|---|---|---|---|
+| 1 | Expected per team from the live API: `/api/scopes`, `/api/owner` per API, `/api/consumer` per team and API | 43 teams, 68 team-API pairs, 367 file rows; each pair's call sites left equals the sum of its files | PASS |
+| 2 | The same from the block (`call_site`, newest version per id at the snapshot, `status = 'present'`, KNOWLEDGE-BASE `site_now`) | 68 pairs, 1,526 call sites: every pair and every file count equal to the API's | PASS |
+| 3 | The live site (00009-qux), 43 teams × tech lead, senior engineer, intern, plus migration lead: menu, sidebar, numbers, rows | tech lead 43/43; migration lead correct | PASS |
+| 3 | (same) | senior and intern: **a file calling two retiring APIs was listed once per API** (`tests/i18n/tests.py` 4 times in the `tests` team's top 6), and the files number counted it that often (tests 36, really 32; contrib.admin 18, really 13). 12 of 43 teams, all inside Django | FAIL |
+| 4 | Fix (`work.js`): one row per file, calls summed across APIs ("9 to ugettext, 8 to ungettext_lazy…"), the file's bug history, opens on the API it calls most | 343 distinct files | — |
+| 5 | Rerun, local, all 43 × 3 + migration lead | 128 of 129 pass; intern · django-tenants had no Start here: its files are all in `examples/`, an area with no change in 90 days | FAIL |
+| 6 | Fix: a quiet area falls back to the repository's most-changed files, and says so | django-tenants: "Your area is quiet: the files this repository changes most"; django-oscar unchanged | PASS |
+| 7 | Cold start: views API stopped, welcome screen opened | was "Couldn't load the teams" until a refresh. Now "Starting up, one moment…", retried every 5 s; the API back, 43 teams appeared with no refresh | PASS |
+
+**Open, not code:** a cold start on Cloud Run takes ~100–120 s (block copy ~9 s, then the texts); the first visitor after ~15 idle minutes waits. `[warm] instances = 1` from the evening of Dec 7.
