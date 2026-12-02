@@ -8,7 +8,8 @@ import "./site.css";
 import { html, useApi, sec, recs, short, Icon, IC, Logo } from "./lib.js";
 import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
-import { MyWork, LEVELS, useTeams, teamOrder } from "./work.js";
+import { MyWork, LEVELS } from "./work.js";
+import { Welcome } from "./landing.js";
 
 // The theme: ?theme=light|dark pins one (a projector, a screenshot); else the visitor's own pick from the sidebar,
 // kept in this browser; else the system's choice. Storage can be off (a private window): then it lasts the visit
@@ -57,29 +58,6 @@ const PICK_KEY = "meridian-viewer";
 const readPick = () => { try { return JSON.parse(sessionStorage.getItem(PICK_KEY) || "null"); } catch { return null; } };
 const writePick = (p) => { try { p ? sessionStorage.setItem(PICK_KEY, JSON.stringify(p)) : sessionStorage.removeItem(PICK_KEY); } catch { /* this page only */ } };
 
-function Welcome({ pick, onOpen, onCancel }) {
-  const teams = useTeams();
-  const order = teams.data ? teamOrder(teams.data) : [];
-  const [level, setLevel] = useState(pick ? pick.level : "lead");
-  const [team, setTeam] = useState(pick ? pick.team : "");
-  const needsTeam = level !== "migration";
-  const chosen = order.includes(team) ? team : "";
-  const ok = !needsTeam || chosen;
-  return html`<div class="welcome"><div class="welcome-in">
-    <${Logo} h=${22} />
-    <h1>Every call to an API you're retiring, who owns it, and who's stuck</h1>
-    <p class="sub">Meridian reads your codebase and your tickets, and shows each person the part of a migration that's theirs.</p>
-    <form class="welcome-form" onSubmit=${(e) => { e.preventDefault(); if (ok) onOpen({ level, team: needsTeam ? chosen : "" }); }}>
-      <label>Your role<select id="w-level" value=${level} onChange=${(e) => setLevel(e.target.value)}>
-        ${Object.entries(LEVELS).map(([k, l]) => html`<option key=${k} value=${k}>${l.label}</option>`)}</select></label>
-      ${needsTeam ? html`<label>Your team<select id="w-team" value=${chosen} disabled=${!order.length} onChange=${(e) => setTeam(e.target.value)}>
-        <option value="">${order.length ? "Choose a team" : teams.error ? "Couldn't load the teams: reload the page" : teams.waking ? "Starting up, one moment…" : "Loading teams…"}</option>
-        ${order.map((t) => html`<option key=${t} value=${t}>${short(t)}</option>`)}</select></label>` : null}
-      <div class="acts"><button class="btn" type="submit" disabled=${!ok}>Open my view</button>${pick ? html`<button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button>` : null}</div>
-    </form>
-    <p class="welcome-note">In a company, sign-in decides this: each person sees only their own team's pages. This demo lets you pick, and switch.</p>
-  </div></div>`;
-}
 const crumb = (view, p) => ({
   work: ["My work"], home: ["Overview", p.repo && short(p.repo)], retirements: ["Retirements"], tickets: ["Retirements", "Ticket tools"],
   owner: ["Retirements", p.symbol], team: ["Teams", p.team && short(p.team)], push: ["Check a push", p.sha],
