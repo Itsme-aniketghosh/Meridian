@@ -11,17 +11,19 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libgomp1 \
  && rm -rf /var/lib/apt/lists/*
 
-# No .git in the image: tracking.py tags runs with this instead (Contract 3, git_sha).
-ARG GIT_SHA=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MERIDIAN_GIT_SHA=${GIT_SHA} \
     MLFLOW_TRACKING_URI=sqlite:////app/mlflow.db
 
 WORKDIR /app
 COPY Data-Pipeline/requirements.txt Data-Pipeline/requirements.txt
 COPY Model-Pipeline/requirements.txt Model-Pipeline/requirements.txt
 RUN pip install --no-cache-dir -r Model-Pipeline/requirements.txt
+
+# No .git in the image: tracking.py tags runs with this instead (Contract 3, git_sha). It comes after the
+# packages: before them, every commit rebuilt the pip layer (~90 s a build)
+ARG GIT_SHA=unknown
+ENV MERIDIAN_GIT_SHA=${GIT_SHA}
 
 # meridian.toml: tracking.py puts its hash on every run. Then the model's code, config and feature table.
 COPY Data-Pipeline/meridian.toml Data-Pipeline/meridian.toml
