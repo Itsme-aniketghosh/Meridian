@@ -301,7 +301,8 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 - **Do** keep numbers and ids on one line, tabular, right-aligned in columns.
 - **Do** collapse long notes and long tables behind a ghost "Show all", and let Copy take everything.
 - **Do** name teams and services; never say how a text was produced.
-- **Do** carry the wordmark (`public/logo.png`, white on transparent, inverted on light) as the only brand mark.
+- **Do** carry the wordmark (`public/logo.png`, white on transparent, inverted on light) as the brand mark wherever there is room for it.
+- **Do** use the M mark where the wordmark can't be read: the favicon and home-screen icon (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`: the wordmark's M on a graphite tile, its three circuit nodes in periwinkle) and `public/mark.svg` (the white M alone, for small spaces).
 
 ### Don't:
 - **Don't** render a person's name anywhere; teams, never people.
