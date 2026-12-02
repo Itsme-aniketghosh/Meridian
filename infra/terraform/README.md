@@ -257,6 +257,17 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **Both SLOs count every request,** the uptime check's `/health` included, as the alerts do.
 - **Cost: $0.** Google doesn't bill dashboards or SLOs. The log-based metrics are custom metrics of a few MiB a month, within the 150 MiB each billing account gets free.
 
+## The product dashboard
+
+`product.tf` makes a second dashboard, the one to open first (`terraform output product_dashboard_url`): is Meridian working right now?
+
+- **Top row, green means working:** the website's `/api/home` and the endpoint's `/health` uptime checks passing, good refresh runs in the last 26 h (0 means a night was missed), and scores answered.
+- **Website** (`meridian-views`): requests by class, 5xx share, p50 and p95 latency, cold starts against the uptime check's timeout (`[services.views] timeout_s`), instances against `max_instances` and, while it's on, the expo's `[warm]` line, and the uptime check by region.
+- **Scoring** (`meridian-risk`): the same, plus scores per hour by model version.
+- **Data and model:** refresh runs by outcome, run time (p50 and p99 per day, from a new log-based metric `meridian_refresh_duration` on the job's `done` line), drift verdicts, the Airflow VM's uptime, and billable seconds for the website, the endpoint and the job.
+- **Incidents from all 6 alerts**, the website's included.
+- Every line on it is a `deploy.toml` number. **Cost: $0**, as for S6's dashboard.
+
 ## The website (`meridian-views`)
 
 `views.tf`, from `deploy.toml [services.views]` (S9, S11): `meridian.views` serves the site and its `/api` from one block.

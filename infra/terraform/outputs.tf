@@ -5,6 +5,11 @@ output "dashboard_url" {
   value       = "https://console.cloud.google.com/monitoring/dashboards/builder/${element(split("/", google_monitoring_dashboard.meridian.id), 3)}?project=${local.project}"
 }
 
+output "product_dashboard_url" {
+  description = "The whole product on one dashboard (product.tf): the website, scoring, data, Airflow and every alert"
+  value       = "https://console.cloud.google.com/monitoring/dashboards/builder/${element(split("/", google_monitoring_dashboard.product.id), 3)}?project=${local.project}"
+}
+
 output "risk_url" {
   description = "The endpoint (D1): POST <risk_url>/score"
   value       = google_cloud_run_v2_service.risk.uri
