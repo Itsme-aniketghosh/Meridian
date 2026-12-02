@@ -73,7 +73,7 @@ function Welcome({ pick, onOpen, onCancel }) {
       <label>Your role<select id="w-level" value=${level} onChange=${(e) => setLevel(e.target.value)}>
         ${Object.entries(LEVELS).map(([k, l]) => html`<option key=${k} value=${k}>${l.label}</option>`)}</select></label>
       ${needsTeam ? html`<label>Your team<select id="w-team" value=${chosen} disabled=${!order.length} onChange=${(e) => setTeam(e.target.value)}>
-        <option value="">${teams.error ? "Couldn't load the teams" : order.length ? "Choose a team" : "Loading teams…"}</option>
+        <option value="">${order.length ? "Choose a team" : teams.waking ? "Starting up, one moment…" : "Loading teams…"}</option>
         ${order.map((t) => html`<option key=${t} value=${t}>${short(t)}</option>`)}</select></label>` : null}
       <div class="acts"><button class="btn" type="submit" disabled=${!ok}>Open my view</button>${pick ? html`<button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button>` : null}</div>
     </form>

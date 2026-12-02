@@ -27,9 +27,16 @@ export function loadTeams() {
   })().catch((e) => { index = null; throw e; });
   return index;
 }
+/* the team list, retried every few seconds while it fails: on a cold start the service answers 500 or not at all until
+   it has read the block (about two minutes), and a visitor shouldn't have to refresh to get past that */
 export function useTeams() {
   const [s, setS] = useState({ loading: true });
-  useEffect(() => { let live = true; loadTeams().then((data) => live && setS({ data }), (e) => live && setS({ error: e.message })); return () => { live = false; }; }, []);
+  useEffect(() => {
+    let live = true, timer;
+    const tryLoad = () => loadTeams().then((data) => live && setS({ data }), () => { if (live) { setS({ loading: true, waking: true }); timer = setTimeout(tryLoad, 5000); } });
+    tryLoad();
+    return () => { live = false; clearTimeout(timer); };
+  }, []);
   return s;
 }
 /* busiest first: the team list a picker shows */
@@ -55,13 +62,21 @@ export function MyWork({ go, params, team, level }) {
     return () => { live = false; };
   }, [team, apis.length]);
   if (teams.loading) return html`<${Loading} what="Loading your team" />`;
-  if (teams.error) return html`<${Failed} error=${teams.error} />`;
   const L = LEVELS[level];
   const head = html`<div class="page-h"><div><h1>My work</h1><p class="sub">${L.sub}</p></div><span class="who">${short(team)} · ${L.label}</span></div>`;
   if (!apis.length) return html`<div class="home">${head}<section class="card"><p class="empty-note">Your team doesn't call any API that's being retired. Nothing to do here.</p></section></div>`;
 
   const ready = !views.error && apis.every((a) => views[a.symbol + a.repo]);
-  const files = ready ? apis.flatMap((a) => recs(sec(views[a.symbol + a.repo], "Call sites per file")).map((f) => ({ ...f, api: a }))) : [];
+  /* one row per file: a file can call several of the APIs (Django's own i18n tests call four), so its calls are summed
+     across them, its bug history is the file's, and it opens on the API it calls most */
+  const byPath = new Map();
+  if (ready) for (const a of apis) for (const f of recs(sec(views[a.symbol + a.repo], "Call sites per file"))) {
+    const x = byPath.get(f.path) || { path: f.path, calls: 0, bug: 0, uses: [] };
+    x.calls += f["call sites"]; x.bug = Math.max(x.bug, f["bug fixes"] || 0); x.uses.push({ api: a, calls: f["call sites"] });
+    byPath.set(f.path, x);
+  }
+  const files = [...byPath.values()].map((x) => ({ ...x, api: x.uses.reduce((m, u) => (u.calls > m.calls ? u : m)).api,
+    what: x.uses.sort((p, q) => q.calls - p.calls).map((u) => `${n(u.calls)} to ${u.api.symbol}`).join(", ") }));
   const blockedBy = ready ? apis.flatMap((a) => recs(sec(views[a.symbol + a.repo], "Blocked by")).map((b) => ({ ...b, api: a }))) : [];
   const blocking = ready ? apis.flatMap((a) => recs(sec(views[a.symbol + a.repo], "You are blocking")).map((b) => ({ ...b, api: a }))) : [];
   const swaps = ready ? apis.reduce((t, a) => t + ((sec(views[a.symbol + a.repo], "Diffs") || {}).diffs || []).length, 0) : 0;
@@ -98,9 +113,9 @@ export function MyWork({ go, params, team, level }) {
       <${Kpi} v=${ready ? n(blockedBy.length) : "…"} l="blocked by another team" />
     </div>
     <section class="card attention"><div class="card-h"><h2>Files to change</h2><small>Most call sites first · files with past bug fixes need a careful review</small></div>
-      <div class="list">${files.sort((a, b) => b["call sites"] - a["call sites"]).slice(0, 10).map((f, k) => html`<${Row} key=${k}
-        dot=${f["bug fixes"] ? "wait" : ""} title=${html`<code>${f.path}</code>`}
-        detail=${`${n(f["call sites"])} calls to ${f.api.symbol}${f["bug fixes"] ? ` · ${n(f["bug fixes"])} bug fixes this year, review closely` : ""}`}
+      <div class="list">${files.sort((a, b) => b.calls - a.calls).slice(0, 10).map((f, k) => html`<${Row} key=${k}
+        dot=${f.bug ? "wait" : ""} title=${html`<code>${f.path}</code>`}
+        detail=${`${n(f.calls)} ${f.calls === 1 ? "call" : "calls"}${f.uses.length > 1 ? ` (${f.what})` : ` to ${f.api.symbol}`}${f.bug ? ` · ${n(f.bug)} bug fixes this year, review closely` : ""}`}
         act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
       ${files.length > 10 ? html`<button class="btn ghost more" onClick=${() => openTeam(apis[0])}>All ${n(files.length)} files</button>` : null}</section>
     ${blockedBy.length ? html`<section class="card attention"><div class="card-h"><h2>Blocked by another team</h2><small>Wait for these, or ask the team</small></div>
@@ -108,10 +123,10 @@ export function MyWork({ go, params, team, level }) {
   </div>`;
 
   /* intern: the easiest files first (fewest calls, no bug history), and the files the team changes most, to read */
-  const easy = files.filter((f) => !f["bug fixes"]).sort((a, b) => a["call sites"] - b["call sites"]).slice(0, 5);
+  const easy = files.filter((f) => !f.bug).sort((a, b) => a.calls - b.calls).slice(0, 5);
   return html`<div class="home">${head}
     <section class="card attention"><div class="card-h"><h2>Good first changes</h2><small>Small files with no bug history · ask your lead before you start</small></div>
-      <div class="list">${easy.map((f, k) => html`<${Row} key=${k} dot="" title=${html`<code>${f.path}</code>`} detail=${`${n(f["call sites"])} ${f["call sites"] === 1 ? "call" : "calls"} to replace`} act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
+      <div class="list">${easy.map((f, k) => html`<${Row} key=${k} dot="" title=${html`<code>${f.path}</code>`} detail=${`${n(f.calls)} ${f.calls === 1 ? "call" : "calls"} to replace`} act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
       ${ready && !easy.length ? html`<p class="empty-note">Every file here has bug history. Pair with someone on your team for your first change.</p>` : null}</section>
     <${StartHere} repo=${apis[0].repo} files=${files} go=${go} />
   </div>`;
@@ -125,9 +140,12 @@ function StartHere({ repo, files, go }) {
     const areas = recs(sec(v, "Areas")), start = recs(sec(v, "Start here"));
     const hits = (a) => files.filter((f) => a.area === "(root)" ? !f.path.includes("/") : f.path.startsWith(a.area + "/")).length;
     const best = [...areas].sort((a, b) => hits(b) - hits(a))[0];
-    return best && { name: best.area, files: start.filter((s) => s.area === best.area).slice(0, 5) };
+    const own = best ? start.filter((s) => s.area === best.area) : [];
+    /* the team's own area had no changes lately: the repository's busiest files are still the place to start */
+    return own.length ? { mine: true, files: own.slice(0, 5) }
+      : { mine: false, files: [...start].sort((a, b) => b["changes in the last 90 days"] - a["changes in the last 90 days"]).slice(0, 5) };
   }, [v, files.length]);
   if (!area || !area.files.length) return null;
-  return html`<section class="card attention"><div class="card-h"><h2>Start here</h2><small>The files your area changes most · read these first</small></div>
+  return html`<section class="card attention"><div class="card-h"><h2>Start here</h2><small>${area.mine ? "The files your area changes most" : "Your area is quiet: the files this repository changes most"} · read these first</small></div>
     <div class="list">${area.files.map((s, k) => html`<${Row} key=${k} dot="" title=${html`<code>${s.path}</code>`} detail=${`${n(s["changes in the last 90 days"])} changes in the last 90 days`} act="See the area" onClick=${() => go("home", { repo })} />`)}</div></section>`;
 }
