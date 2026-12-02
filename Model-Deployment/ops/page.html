@@ -1,0 +1,626 @@
+<!doctype html>
+<!-- The on-call console's page (Model-Deployment/ops/README.md): every part of Meridian on one page, for the engineers
+     who keep it up. Served only by ops/console.py on 127.0.0.1; every number comes from that server (/ops/*), which
+     reads the live website and scoring service, GitHub Actions and a local block. Never part of the public site. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meridian on-call</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root {   /* light by default; the Dark button (or ?theme=dark) switches */
+  --bg: #fbfbfb; --pane: #ffffff; --raised: #f5f5f6; --line: rgba(0, 0, 0, .075); --line-2: rgba(0, 0, 0, .13);
+  --text: #17181a; --text-2: #5c5e66; --text-3: #6b6d75; --red: #d6363c; --amber: #a86d08; --green: #1f8a4c;
+  --grey: #9a9ca3; --mark: #5c5e66;
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0c0d0f; --pane: #121316; --raised: #17181b; --line: rgba(255, 255, 255, .07); --line-2: rgba(255, 255, 255, .12);
+  --text: #ececee; --text-2: #a0a1a8; --text-3: #8a8c94; --red: #f0565c; --amber: #e5a93c; --green: #4bb174;
+  --grey: #6b6d75; --mark: #a0a1a8; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--sans); }
+main { max-width: 1120px; margin: 0 auto; padding: 36px 16px 56px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+label.pick { color: var(--text-3); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+select, button { font: 500 14px var(--sans); color: var(--text); background: var(--pane); border: 1px solid var(--line-2);
+  border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+select:hover, button:hover { border-color: var(--text-3); }
+button:disabled { opacity: .5; cursor: default; }
+.mono { font-family: var(--mono); font-size: .92em; }
+.banner { margin: 20px 0 16px; padding: 16px 20px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--pane); }
+.banner .head { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 600; }
+.banner .facts { color: var(--text-2); margin-top: 4px; font-size: 15px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--grey); display: inline-block; }
+.banner .dot { width: 16px; height: 16px; }
+.green { background: var(--green); } .amber { background: var(--amber); } .red { background: var(--red); } .grey { background: var(--grey); }
+.checking { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .checking { animation: none; } }
+/* one 12-column rhythm: every row of cards shares edges, gaps and heights */
+.tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { display: inline-flex; align-items: center; gap: 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; padding: 10px 12px; color: var(--text-2); white-space: nowrap; margin-bottom: -1px; }
+.tabs button:hover { color: var(--text); border-color: var(--line-2); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.tabs .dot { width: 8px; height: 8px; }
+.tab[hidden] { display: none; }
+.tabhead { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 12px; }
+h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tile { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto 1fr; gap: 4px 10px; align-items: center;
+  background: var(--pane); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-height: 84px;
+  text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.tile:hover { border-color: var(--line-2); }
+.tile b { font-weight: 600; font-size: 15px; }
+.tile .w { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.tile .w.green { color: var(--green); } .tile .w.amber { color: var(--amber); } .tile .w.red { color: var(--red); }
+.tile .w.green, .tile .w.amber, .tile .w.red { background: none; }
+.tile .t { grid-column: 2 / 4; align-self: start; color: var(--text-2); font-size: 13px; line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.attn { margin-top: 12px; }
+.attn .problems li { cursor: pointer; }
+.attn .problems .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attn .problems li:hover .where { text-decoration: underline; }
+.panels { display: grid; gap: 12px; align-items: stretch; }
+.panels.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.panels.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panel { background: var(--pane); border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0;
+  display: flex; flex-direction: column; }
+.panel h4 { margin: 0; font-size: 16px; font-weight: 600; }
+.panel .note { color: var(--text-3); font-size: 13px; margin: 2px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel .take { color: var(--text-2); font-size: 14px; margin-top: auto; padding-top: 12px; }
+@media (max-width: 900px) { .tiles, .panels.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .tiles, .panels.three, .panels.two { grid-template-columns: minmax(0, 1fr); } .panel .note { white-space: normal; } }
+.empty { color: var(--text-3); font-size: 14px; }
+svg { display: block; overflow: visible; }
+svg text { font: 12px var(--sans); fill: var(--text-3); }
+svg .val { fill: var(--text-2); font-variant-numeric: tabular-nums; }
+svg .lab { fill: var(--text); }
+svg [data-tip]:hover rect.bar, svg [data-tip]:focus rect.bar, svg [data-tip]:hover path.bar, svg [data-tip]:focus path.bar { opacity: .8; }
+svg g[tabindex]:focus { outline: none; }
+.tip { position: fixed; pointer-events: none; background: var(--raised); color: var(--text); border: 1px solid var(--line-2);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); z-index: 9; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 12px; }
+th { text-align: left; font-weight: 500; color: var(--text-3); font-size: 12px; padding: 0 10px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.state { display: inline-flex; align-items: center; gap: 7px; color: var(--text); white-space: nowrap; }
+.take .state { white-space: normal; align-items: baseline; } .take .state .dot { transform: translateY(1px); }
+.runs { display: grid; gap: 0; }
+.run { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 6px 16px; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--line); }
+.run:last-child { border-bottom: 0; }
+.run .name b { font-weight: 500; } .run .name div { color: var(--text-3); font-size: 13px; }
+.run .last { font-size: 14px; color: var(--text-2); }
+.strip { display: flex; gap: 3px; justify-content: flex-end; }
+.strip a, .strip i { width: 9px; height: 18px; border-radius: 2px; background: var(--grey); display: block; }
+.strip .green { background: var(--green); } .strip .red { background: var(--red); } .strip .amber { background: var(--amber); }
+@media (max-width: 640px) { .run { grid-template-columns: 1fr auto; } .run .last { grid-column: 1 / -1; order: 3; } }
+.grid-wrap { overflow-x: auto; }
+table.steps { margin-top: 0; }
+table.steps th { text-align: center; padding: 0 6px 8px; }
+table.steps th:first-child { text-align: left; padding-left: 0; }
+table.steps td { padding: 7px 6px; text-align: center; white-space: nowrap; }
+table.steps td:first-child { text-align: left; padding-left: 0; color: var(--text); }
+.cell { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums;
+  padding: 2px 6px; border-radius: 6px; cursor: default; }
+.cell:hover, .cell:focus { background: var(--raised); outline: none; }
+.cell.none { color: var(--text-3); }
+.problems { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.problems li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 14px; }
+.problems .where { color: var(--text); font-weight: 500; }
+.problems .what { grid-column: 2; color: var(--text-2); overflow-wrap: anywhere; }
+.problems .dot { margin-top: 4px; }
+footer { margin-top: 28px; color: var(--text-3); font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+a { color: var(--text-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Meridian on-call</h1>
+    <div class="controls">
+      <label class="pick">Client <select id="client"><option value="">All clients</option></select></label>
+      <button id="theme" type="button" aria-pressed="false">Dark</button>
+      <button id="again" type="button">Check now</button>
+    </div>
+  </header>
+
+  <div class="banner" role="status" aria-live="polite"><div class="head" id="head"><span class="dot checking"></span>Checking…</div><div class="facts" id="facts"></div></div>
+
+  <nav class="tabs" role="tablist" aria-label="Sections" id="tabs"></nav>
+
+  <section class="tab" id="tab-overview" role="tabpanel" aria-labelledby="t-overview">
+    <div class="tiles" id="tiles"></div>
+    <section class="panel attn"><h4>Needs attention</h4><div class="note">Anything not green, worst first · click one to open its tab</div><ul class="problems" id="attn"></ul></section>
+  </section>
+
+  <section class="tab" id="tab-clients" role="tabpanel" aria-labelledby="t-clients" hidden>
+    <div class="tabhead"><h3 id="clienth">Every client</h3></div>
+    <div class="panels three">
+      <section class="panel"><h4>Is it up, and fast?</h4><div class="note" id="n-speed">Slowest home-page load</div><div id="c-speed"></div><div class="take" id="t-speed"></div></section>
+      <section class="panel"><h4>How much old API code is left?</h4><div class="note" id="n-api">Call sites still to migrate</div><div id="c-api"></div><div class="take" id="t-api"></div></section>
+      <section class="panel"><h4>How active is the code?</h4><div class="note" id="n-active">Files changed in the last year</div><div id="c-active"></div><div class="take" id="t-active"></div></section>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-data" role="tabpanel" aria-labelledby="t-data" hidden>
+    <div class="tabhead"><h3 id="datah">Data pipeline, every client by every step</h3></div>
+    <section class="panel"><h4>Did every step work for every client?</h4>
+      <div class="note" id="n-steps">What each pipeline step left in the block the website serves</div>
+      <div class="grid-wrap" id="c-steps"><div class="empty">Checking…</div></div>
+      <div class="take" id="t-steps"></div><ul class="problems" id="p-steps"></ul></section>
+  </section>
+
+  <section class="tab" id="tab-pipelines" role="tabpanel" aria-labelledby="t-pipelines" hidden>
+    <div class="tabhead"><h3>Pipelines: GitHub Actions on main</h3></div>
+    <section class="panel"><h4>Is every pipeline passing?</h4>
+      <div class="note" id="n-runs">The last run of each pipeline on main, and its last 10 runs</div>
+      <div class="runs" id="c-runs"><div class="empty">Checking…</div></div><div class="take" id="t-runs"></div></section>
+  </section>
+
+  <section class="tab" id="tab-model" role="tabpanel" aria-labelledby="t-model" hidden>
+    <div class="tabhead"><h3>The model behind it</h3></div>
+    <div class="panels two">
+      <section class="panel"><h4>Scoring a push: response time</h4><div class="note">Every check since this page opened</div><div id="c-lat"></div><div class="take" id="t-lat"></div></section>
+      <section class="panel"><h4>Is the data drifting?</h4><div class="note" id="n-psi">PSI per key feature · line: where a retrain starts</div><div id="c-psi"></div><div class="take" id="t-psi"></div></section>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-details" role="tabpanel" aria-labelledby="t-details" hidden>
+    <div class="tabhead"><h3>Details</h3></div>
+    <section class="panel"><h4>Each repository</h4><div class="scroll" id="d-repos"></div></section>
+    <div class="panels two" style="margin-top:12px">
+      <section class="panel"><h4>Deploys of meridian-risk</h4><div class="scroll" id="d-deploys"></div></section>
+      <section class="panel"><h4>Nightly reports</h4><div class="scroll" id="d-reports"></div></section>
+    </div>
+  </section>
+
+  <footer>
+    <span id="when"></span><span>Checks again every 60 s</span>
+    <a id="monitoring" href="#" target="_blank" rel="noopener" hidden>Cloud Monitoring</a><a id="sitelink" href="#" target="_blank" rel="noopener" hidden>The website</a>
+  </footer>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script>
+"use strict";
+// deploy.toml [smoke]: the val commit every deploy's smoke test scores (tests/test_status_page.py checks they match)
+let SLOW_MS = 2000;                          // deploy.toml [canary] max_p95_ms, from /ops/config
+const PSI_RETRAIN = 0.25;                    // deploy.toml [drift] psi
+const FRESH_H = 36, STALE_H = 72;            // the refresh runs nightly
+const EVERY_MS = 60000, KEEP = 30;
+
+const CHECKS = [
+  ["site", "Website", "meridian-views answers with the expo block"],
+  ["health", "Risk service", "meridian-risk's /health: the model it serves"],
+  ["score", "Score a push", "POST /score with the website's origin: answers, and CORS lets the website in"],
+  ["model", "Same model everywhere", "/score, /health and the champion's deploy agree"],
+  ["deploys", "Deploys", "the champion's revision takes all traffic"],
+  ["refresh", "Nightly refresh", "the refresh job's last monitoring report"],
+  ["drift", "Drift and decay", "the last report's verdict"],
+  ["data", "Data pipeline", "every pipeline step left data for every client"],
+  ["pipelines", "Pipelines", "tests, ML pipeline, Terraform and deploys on main (GitHub Actions)"],
+];
+// GitHub Actions on main, read by the console's server (at most once in 5 minutes: GitHub allows 60 calls an hour
+// without a token). Must-pass pipelines turn the tile red; the others only show.
+const PIPELINES = [
+  ["ci", "Tests", "unit tests on Linux and Windows, and the Airflow DAG tests", true],
+  ["model", "ML pipeline", "train, gate, bias check, model registry", true],
+  ["infra", "Terraform", "infrastructure checks: fmt, validate, deploy.toml guards", true],
+  ["deploy", "Deploy the model", "ship the champion to meridian-risk (smoke test, canary, rollback)", false],
+  ["views", "Deploy the website", "ship meridian-views (smoke test, rollback)", false],
+  ["trigger-update", "Data update", "a push to a watched repository starts the data update", false],
+  ["push-check", "Push check", "P1-P9 on a pull request", false],
+];
+
+const WORD = { green: "working", amber: "attention", red: "down", grey: "checking" };
+const latency = [];
+let data = null;   // the last round: { repos: [{repo, client, ms, ok, files, changed}], api: {repo: call sites}, sys, R }
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clientOf = (repo) => repo.split("/")[0];
+const hours = (iso) => (Date.now() - Date.parse(iso)) / 36e5;
+const ago = (iso) => { if (!iso) return "–"; const h = hours(iso); return h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`; };
+const same = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+const clock = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const n = (x) => Number(x).toLocaleString("en");
+const state = (s, w) => `<span class="state"><span class="dot ${s}"></span>${esc(w)}</span>`;
+const sec = (v, title) => (v?.sections || []).find((s) => s.title === title);
+const why = (r) => r?.why || [r?.drift?.flag && r.drift.why, r?.decay?.flag && r.decay.why].filter(Boolean).join("; ") || r?.drift?.why || "";
+
+async function timed(url, opts = {}, ms = 30000) {   // longer than the console's own 20 s per source
+  const ctl = new AbortController(), t0 = performance.now(), stop = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal, cache: "no-store" });
+    const body = r.headers.get("content-type")?.includes("json") ? await r.json() : (await r.text(), null);
+    return { ok: r.ok, status: r.status, body, ms: Math.round(performance.now() - t0) };
+  } catch (e) {
+    return { ok: false, status: 0, error: e.name === "AbortError" ? "no answer in 30 s" : "unreachable", ms: Math.round(performance.now() - t0) };
+  } finally { clearTimeout(stop); }
+}
+
+let CONFIG = null;   // /ops/config: the services' URLs, the smoke commit, the latency bar, whether a block was given
+// one of the website's API paths, read by the console's server: {ok, status, ms, body, error}
+async function site(path) {
+  const r = await timed(`/ops/website?path=${encodeURIComponent(path)}`);
+  return r.ok && r.body ? r.body : { ok: false, status: r.status, ms: r.ms, body: null, error: r.error || "the console didn't answer" };
+}
+
+/* ---------- tooltip: hover and keyboard focus ---------- */
+const tip = $("tip");
+function showTip(e, html) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = e.target.getBoundingClientRect(), x = e.clientX ?? r.left + r.width / 2, y = e.clientY ?? r.top, w = tip.offsetWidth;
+  tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, x - w / 2)) + "px";
+  tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+for (const ev of ["pointerover", "pointermove"]) document.addEventListener(ev, (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(e, t.dataset.tip); else if (!e.target.closest("[data-cross]")) hideTip(); });
+document.addEventListener("focusin", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip({ target: t }, t.dataset.tip); });
+document.addEventListener("focusout", hideTip);
+
+/* ---------- one chart form: horizontal bars, one series, a value at each tip ---------- */
+function bars(el, rows, { fmt = n, max, line, lineLabel, color = () => "var(--mark)", empty = "No data" } = {}) {
+  if (!rows.length) { el.innerHTML = `<div class="empty">${empty}</div>`; return; }
+  const peak = Math.max(...rows.map((r) => r.v ?? 0));
+  if (line != null && peak < line / 4) line = null;   // a limit far above every value would squash the bars to nothing
+  const W = Math.max(260, Math.round(el.clientWidth) || 460), L = Math.round(Math.min(150, W * 0.38)), Rt = 64;
+  const rowH = 28, barH = 16, top = line != null ? 18 : 2, H = top + rows.length * rowH + 2, iw = W - L - Rt;
+  const fit = Math.max(6, Math.floor((L - 12) / 7));
+  const m = Math.max(max ?? 0, line ?? 0, peak) || 1, x = (v) => L + (v / m) * iw;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(rows.map((r) => `${r.label}: ${r.v == null ? r.miss || "no answer" : fmt(r.v)}`).join("; "))}">
+    ${rows.map((r, i) => {
+      const y0 = top + i * rowH + (rowH - barH) / 2, w = r.v == null ? 0 : Math.max(3, x(r.v) - L), c = color(r);
+      const label = r.label.length > fit ? r.label.slice(0, fit - 1) + "…" : r.label;
+      return `<g tabindex="0" data-tip="${esc(`${r.label}: ${r.v == null ? r.miss || "no answer" : fmt(r.v)}${r.extra ? " · " + r.extra : ""}`)}">
+        <rect x="0" y="${top + i * rowH}" width="${W}" height="${rowH}" fill="transparent"/>
+        <text class="lab" x="${L - 10}" y="${y0 + barH / 2 + 4}" text-anchor="end">${esc(label)}</text>
+        ${r.v == null ? `<text x="${L + 4}" y="${y0 + barH / 2 + 4}" fill="var(--red)" style="fill:var(--red)">${esc(r.miss || "no answer")}</text>`
+          : `<path class="bar" d="M${L},${y0} h${Math.max(0, w - 4)} a4,4 0 0 1 4,4 v${barH - 8} a4,4 0 0 1 -4,4 h${-Math.max(0, w - 4)} z" fill="${c}"/>
+             <text class="val" x="${L + w + 8}" y="${y0 + barH / 2 + 4}">${esc(fmt(r.v))}</text>`}</g>`;
+    }).join("")}
+    <line x1="${L}" x2="${L}" y1="${top}" y2="${H - 2}" stroke="var(--line-2)"/>
+    ${line != null ? `<line x1="${x(line)}" x2="${x(line)}" y1="${top - 4}" y2="${H - 2}" stroke="var(--amber)"/><text x="${x(line)}" y="${top - 8}" text-anchor="middle">${esc(lineLabel)}</text>` : ""}
+  </svg>`;
+}
+
+/* ---------- the client view: every client, or one client's repositories ---------- */
+function renderClient() {
+  if (!data) return;
+  const pick = $("client").value, repos = data.repos.filter((r) => !pick || r.client === pick);
+  const groups = pick ? repos.map((r) => ({ label: r.repo.split("/")[1], items: [r] }))
+    : [...new Set(data.repos.map((r) => r.client))].map((c) => ({ label: c, items: data.repos.filter((r) => r.client === c) }));
+  $("clienth").textContent = pick ? `Client: ${pick} (${repos.length} repositor${repos.length > 1 ? "ies" : "y"})` : `Every client (${groups.length} clients, ${data.repos.length} repositories)`;
+
+  const speed = groups.map((g) => {
+    const down = g.items.filter((r) => !r.ok), oks = g.items.filter((r) => r.ok);
+    return { label: g.label, v: down.length ? null : Math.max(...oks.map((r) => r.ms)), miss: down.length ? `${down.length} down` : null,
+      extra: `${g.items.length} repositor${g.items.length > 1 ? "ies" : "y"}`, slow: oks.some((r) => r.ms > SLOW_MS) };
+  }).sort((a, b) => (a.v == null) - (b.v == null) || (b.v ?? 0) - (a.v ?? 0));
+  $("n-speed").textContent = pick ? "Home-page load per repository" : "Slowest home-page load per client";
+  bars($("c-speed"), speed, { fmt: (v) => v >= 1000 ? (v / 1000).toFixed(1) + " s" : v + " ms", line: SLOW_MS, lineLabel: "2 s limit",
+    color: (r) => r.slow ? "var(--amber)" : "var(--mark)" });
+  const down = speed.filter((r) => r.v == null).length, slow = speed.filter((r) => r.slow).length;
+  $("t-speed").innerHTML = down ? state("red", `${down} of ${speed.length} not answering`) : slow ? state("amber", `All up; ${slow} slower than 2 s`) : state("green", `All ${speed.length} up and under 2 s`);
+
+  const api = groups.map((g) => ({ label: g.label, v: g.items.reduce((s, r) => s + (data.api[r.repo] || 0), 0) }))
+    .sort((a, b) => b.v - a.v);
+  const apiTotal = api.reduce((s, r) => s + r.v, 0);
+  bars($("c-api"), api.filter((r) => r.v > 0), { empty: "No retiring API calls left" });
+  $("t-api").textContent = `${n(apiTotal)} call sites still to migrate` + (api[0]?.v ? `; most at ${api[0].label} (${n(api[0].v)})` : "");
+
+  const active = groups.map((g) => {
+    const f = g.items.reduce((s, r) => s + (r.files || 0), 0), c = g.items.reduce((s, r) => s + (r.changed || 0), 0);
+    return { label: g.label, v: f ? Math.round((c / f) * 100) : null, miss: "no data", extra: `${n(c)} of ${n(f)} files` };
+  }).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+  bars($("c-active"), active, { fmt: (v) => v + "%", max: 100 });
+  const fs = repos.reduce((s, r) => s + (r.files || 0), 0), cs = repos.reduce((s, r) => s + (r.changed || 0), 0);
+  $("t-active").textContent = fs ? `${Math.round((cs / fs) * 100)}% of ${n(fs)} files changed in the last year` : "";
+
+  renderSteps(pick);
+  renderDetails(repos);
+}
+
+function renderSteps(pick) {
+  const P = data.pipe;
+  if (!P) { $("c-steps").innerHTML = `<div class="empty">The pipeline view didn't answer</div>`; $("t-steps").textContent = ""; $("p-steps").innerHTML = ""; return; }
+  const repos = [...new Set(P.cells.map((c) => c[0]))].filter((r) => !pick || clientOf(r) === pick);
+  const at = Object.fromEntries(P.cells.map((c) => [`${c[0]}|${c[1]}`, c]));
+  const short = (v) => v >= 10000 ? Math.round(v / 1000) + "K" : v >= 1000 ? (v / 1000).toFixed(1) + "K" : String(v);
+  $("datah").textContent = pick ? `Data pipeline, ${pick} by every step` : "Data pipeline, every client by every step";
+  $("n-steps").textContent = `What each pipeline step left in the block the website serves${P.note ? ` (${P.note})` : ""} · hover a cell for the detail · grey: not expected for that client`;
+  $("c-steps").innerHTML = `<table class="steps"><thead><tr><th>Repository</th>${P.steps.map((s) => `<th>${esc(s)}</th>`).join("")}</tr></thead><tbody>${
+    repos.map((r) => `<tr><td class="mono">${esc(r)}</td>${P.steps.map((s) => {
+      const c = at[`${r}|${s}`] || [r, s, "grey", 0, "no row"], st = c[2];
+      return `<td><span class="cell${st === "grey" ? " none" : ""}" tabindex="0" data-tip="${esc(`${r} · ${s}: ${c[4]}`)}" aria-label="${esc(`${r}, ${s}: ${WORD[st]}, ${c[4]}`)}"><span class="dot ${st}" style="width:10px;height:10px"></span>${st === "grey" ? "–" : short(c[3])}</span></td>`;
+    }).join("")}</tr>`).join("")}</tbody></table>`;
+  const mine = P.problems.filter((p) => !pick || clientOf(p[0]) === pick).sort((a, b) => (a[2] === "red" ? 0 : 1) - (b[2] === "red" ? 0 : 1));
+  const cnt = (st) => repos.reduce((n, r) => n + P.steps.filter((s) => (at[`${r}|${s}`] || [])[2] === st).length, 0);
+  const red = mine.filter((p) => p[2] === "red").length;
+  $("t-steps").innerHTML = red ? state("red", `${red} step${red > 1 ? "s" : ""} left nothing where data was expected`)
+    : mine.length ? state("amber", `Every step ran; ${mine.length} partly failed (below: where and what)`)
+    : state("green", `Every step worked: ${cnt("green")} of ${cnt("green") + cnt("amber") + cnt("red")} expected steps green`);
+  $("p-steps").innerHTML = mine.map((p) => `<li><span class="dot ${p[2]}" style="width:10px;height:10px"></span><span class="where">${esc(p[0])} · ${esc(p[1])}</span><span class="what">${esc(p[3])}</span></li>`).join("");
+}
+
+function renderModel() {
+  const pts = latency.slice(-KEEP), el = $("c-lat");
+  if (!pts.length) { el.innerHTML = `<div class="empty">No score yet</div>`; }
+  else {
+    const ok = pts.filter((p) => p.ms != null), peak = Math.max(10, ...ok.map((p) => p.ms));
+    const near = peak >= SLOW_MS / 4, max = (near ? Math.max(peak, SLOW_MS) : peak) * 1.15;   // the 2 s line only when it's in reach
+    const W = Math.max(260, Math.round(el.clientWidth) || 460), H = 160, L = 40, Rt = 58, T = 10, B = 22, iw = W - L - Rt, ih = H - T - B;
+    const x = (i) => L + (pts.length === 1 ? iw / 2 : (i / (pts.length - 1)) * iw), y = (v) => T + ih - (v / max) * ih;
+    let d = "", open = false;
+    pts.forEach((p, i) => { if (p.ms == null) { open = false; return; } d += `${open ? "L" : "M"}${x(i).toFixed(1)},${y(p.ms).toFixed(1)}`; open = true; });
+    const last = pts[pts.length - 1], li = pts.length - 1;
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((t) => max / t <= 4) || 1000;
+    const ticks = []; for (let v = 0; v <= max; v += step) ticks.push(v);
+    const fmtT = (v) => v >= 1000 ? v / 1000 + " s" : v + " ms";
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Score response time, last ${last.ms ?? "no answer"} ms">
+      ${ticks.map((v) => `<line x1="${L}" x2="${L + iw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmtT(v)}</text>`).join("")}
+      ${near ? `<line x1="${L}" x2="${L + iw}" y1="${y(SLOW_MS)}" y2="${y(SLOW_MS)}" stroke="var(--amber)"/><text x="${L + iw}" y="${y(SLOW_MS) - 5}" text-anchor="end">2 s limit</text>` : ""}
+      ${pts.map((p, i) => p.ms == null ? `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${T + ih}" stroke="var(--red)" stroke-width="2"/>` : "").join("")}
+      <path d="${d}" fill="none" stroke="var(--mark)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${last.ms != null ? `<circle cx="${x(li)}" cy="${y(last.ms)}" r="4.5" fill="var(--mark)" stroke="var(--pane)" stroke-width="2"/><text class="val" x="${x(li) + 10}" y="${y(last.ms) + 4}">${last.ms} ms</text>` : ""}
+      <text x="${L}" y="${H - 4}">${clock(pts[0].at)}</text><text x="${L + iw}" y="${H - 4}" text-anchor="end">${clock(last.at)}</text>
+      <line id="cross" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="var(--text-3)" visibility="hidden"/>
+      <rect data-cross x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/></svg>`;
+    const svg = el.querySelector("svg"), cross = svg.querySelector("#cross"), hit = svg.querySelector("[data-cross]");
+    hit.addEventListener("pointermove", (e) => {
+      const b = svg.getBoundingClientRect(), sx = (e.clientX - b.left) * (W / b.width);
+      const i = Math.max(0, Math.min(li, Math.round(li ? ((sx - L) / iw) * li : 0)));
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+      showTip(e, `${clock(pts[i].at)} · ${pts[i].ms != null ? pts[i].ms + " ms" : "no answer"}`);
+    });
+    hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+    const med = ok.length ? [...ok.map((p) => p.ms)].sort((a, b) => a - b)[ok.length >> 1] : null;
+    $("t-lat").innerHTML = ok.length ? state(med > SLOW_MS ? "amber" : "green", `Typical ${med} ms, ${med > SLOW_MS ? "over" : "well under"} the 2 s limit; ${ok.length} of ${pts.length} checks answered`) : state("red", "No answer yet");
+  }
+  const last = data?.sys?.reports?.[0], psi = last?.drift?.psi_top || {};
+  const rows = Object.entries(psi).sort((a, b) => b[1] - a[1]).map(([f, v]) => ({ label: f, v }));
+  bars($("c-psi"), rows, { fmt: (v) => v.toFixed(2), line: PSI_RETRAIN, lineLabel: `retrain at ${PSI_RETRAIN}`, max: PSI_RETRAIN * 1.6,
+    color: (r) => r.v >= PSI_RETRAIN ? "var(--amber)" : "var(--mark)", empty: last ? "No drift numbers in the last report" : "No monitoring report" });
+  const over = rows.filter((r) => r.v >= PSI_RETRAIN).map((r) => r.label);
+  $("t-psi").innerHTML = !last ? "" : over.length ? state("amber", `${over.join(", ")} drifted: a retrain is due, and the gate decides if the new model is better`) : state("green", "No feature has drifted");
+}
+
+function renderDetails(repos) {
+  $("d-repos").innerHTML = `<table><thead><tr><th>Repository</th><th>Status</th><th class="num">Load</th><th class="num">Old API calls</th><th class="num">Files</th><th class="num">Changed in a year</th></tr></thead><tbody>${
+    repos.map((r) => `<tr><td class="mono">${esc(r.repo)}</td><td>${r.ok ? state(r.ms > SLOW_MS ? "amber" : "green", r.ms > SLOW_MS ? "Slow" : "Working") : state("red", r.error || "Down")}</td>
+      <td class="num">${r.ms} ms</td><td class="num">${n(data.api[r.repo] || 0)}</td><td class="num">${r.files != null ? n(r.files) : "–"}</td><td class="num">${r.changed != null ? n(r.changed) : "–"}</td></tr>`).join("")}</tbody></table>`;
+  const s = data.sys;
+  $("d-deploys").innerHTML = s?.deploys ? `<table><thead><tr><th>Deploy (meridian-risk)</th><th>What it is</th><th class="num">Traffic</th><th class="num">When</th></tr></thead><tbody>${
+    s.deploys.map((d) => `<tr><td class="mono">${esc(d.revision)}</td><td>${d.kind === "planted test" ? (d.traffic_percent ? state("red", "Planted test, serving!") : state("green", "Planted test, kept out"))
+      : d.traffic_percent === 100 ? state("green", "Champion, serving") : d.traffic_percent ? state("amber", "Partly serving") : state("grey", d.kind === "champion" ? "Earlier champion" : "Not serving")}</td>
+      <td class="num">${d.traffic_percent}%</td><td class="num">${esc(ago(d.created))}</td></tr>`).join("")}</tbody></table>` : "";
+  $("d-reports").innerHTML = s?.reports ? `<table><thead><tr><th>Nightly report</th><th>Verdict</th><th class="num">New commits</th><th>Why</th></tr></thead><tbody>${
+    s.reports.map((r) => `<tr><td>${esc(ago(r.at))}</td><td>${r.retrain ? state("amber", "Retrain due") : state("green", "No retrain")}</td><td class="num">${r.n_new ?? "–"}</td><td>${esc(why(r) || "–")}</td></tr>`).join("")}</tbody></table>` : "";
+}
+
+/* ---------- pipelines: the last runs on main of each GitHub Actions workflow ---------- */
+const runState = (r) => r.status !== "completed" ? "grey" : r.conclusion === "success" ? "green"
+  : ["failure", "timed_out", "startup_failure"].includes(r.conclusion) ? "red" : "amber";   // cancelled, skipped: amber
+const runWord = (r) => r.status !== "completed" ? "running" : r.conclusion === "success" ? "passed" : r.conclusion || "unknown";
+
+async function pipelines() {
+  const g = (await timed("/ops/github")).body || {}, all = g.runs;
+  if (!g.ok || !all) {
+    $("c-runs").innerHTML = `<div class="empty">Pipelines unavailable: ${esc(g.error || "the console didn't answer")}</div>`;
+    $("t-runs").textContent = "";
+    return { state: "red", text: `GitHub unavailable: ${g.error || "no answer"}` };
+  }
+  const runsCache = { at: (g.read_at || Date.now() / 1000) * 1000, error: null };
+  const rows = PIPELINES.map(([file, name, what, must]) => {
+    const runs = all.filter((r) => (r.path || "").endsWith(`/${file}.yml`)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return { file, name, what, must, runs, last: runs[0], done: runs.find((r) => r.status === "completed") };
+  });
+  $("c-runs").innerHTML = rows.map((p) => {
+    const s = p.last ? runState(p.last) : "grey", hist = p.runs.slice(0, 10).reverse();
+    return `<div class="run">
+      <div class="name"><span class="state"><span class="dot ${s}${s === "grey" && p.last ? " checking" : ""}"></span><b>${esc(p.name)}</b></span><div>${esc(p.what)}</div></div>
+      <div class="last">${p.last ? `${esc(runWord(p.last))} · ${esc(ago(p.last.created_at))} · ${esc(p.last.event.replace(/_/g, " "))}` : p.file === "push-check" ? "runs on pull requests only, not on main" : "no run on main in the last 100"}</div>
+      <div class="strip" aria-label="${esc(p.name)}: last ${hist.length} runs">${hist.map((r) =>
+        `<a class="${runState(r)}" href="${esc(r.html_url)}" target="_blank" rel="noopener" data-tip="${esc(`${p.name} #${r.run_number} · ${runWord(r)} · ${ago(r.created_at)}`)}" aria-label="${esc(`run ${r.run_number}: ${runWord(r)}`)}"></a>`).join("")}</div>
+    </div>`;
+  }).join("");
+  const failing = rows.filter((p) => p.done && runState(p.done) === "red"), mustFail = failing.filter((p) => p.must);
+  const running = rows.filter((p) => p.last && p.last.status !== "completed");
+  $("t-runs").innerHTML = mustFail.length ? state("red", `${mustFail.map((p) => p.name).join(", ")} failing on main`)
+    : failing.length ? state("amber", `${failing.map((p) => p.name).join(", ")}: last run failed`)
+    : state("green", `All ${rows.filter((p) => p.last).length} pipelines passed their last run on main${running.length ? `; ${running.length} running now` : ""}`);
+  $("n-runs").textContent = `The last run of each pipeline on main, and its last 10 runs (newest on the right) · read from GitHub ${ago(new Date(runsCache.at).toISOString())}` + (runsCache.error ? ` (refresh failed: ${runsCache.error})` : "");
+  return mustFail.length ? { state: "red", text: `${mustFail.map((p) => p.name).join(", ")} failing` }
+    : failing.length ? { state: "amber", text: `${failing.map((p) => p.name).join(", ")} last run failed` }
+    : { state: "green", text: "all passed their last run" };
+}
+
+/* ---------- the system checks: the banner and the pills ---------- */
+// the tabs, and which checks each one answers: a tab's dot is the worst of its checks
+const TABS = [
+  ["overview", "Overview", null],
+  ["clients", "Clients", ["site"]],
+  ["data", "Data pipeline", ["data"]],
+  ["pipelines", "Pipelines", ["pipelines"]],
+  ["model", "Model", ["health", "score", "model", "refresh", "drift"]],
+  ["details", "Details", ["deploys"]],
+];
+const TAB_OF = Object.fromEntries(TABS.flatMap(([t, , ks]) => (ks || []).map((k) => [k, t])));
+const RANK = { red: 0, amber: 1, grey: 2, green: 3 };
+const worst = (states) => states.reduce((w, s) => (RANK[s] < RANK[w] ? s : w), "green");
+let lastR = {};
+
+function showTab(id, focus) {
+  if (!TABS.some(([t]) => t === id)) id = "overview";
+  for (const [t] of TABS) {
+    $(`tab-${t}`).hidden = t !== id;
+    const b = $(`t-${t}`);
+    if (b) { b.setAttribute("aria-selected", String(t === id)); b.tabIndex = t === id ? 0 : -1; }
+  }
+  if (location.hash.slice(1) !== id) history.replaceState(null, "", id === "overview" ? location.pathname + location.search : `#${id}`);
+  if (focus) $(`t-${id}`).focus();
+  if (data) { renderClient(); renderModel(); }   // charts size to their tab, which is 0 wide while hidden
+}
+
+function renderTabs(R) {
+  const cur = (location.hash.slice(1) || "overview");
+  $("tabs").innerHTML = TABS.map(([t, name, ks]) => {
+    const st = worst((ks || CHECKS.map(([k]) => k)).map((k) => (R[k] || {}).state || "grey"));
+    return `<button type="button" role="tab" id="t-${t}" aria-controls="tab-${t}" aria-selected="${t === cur}" tabindex="${t === cur ? 0 : -1}">
+      <span class="dot ${st}"></span>${esc(name)}</button>`;
+  }).join("");
+}
+
+function renderSystem(R) {
+  lastR = R;
+  renderTabs(R);
+  $("tiles").innerHTML = CHECKS.map(([k, name, what]) => {
+    const r = R[k] || { state: "grey" };
+    return `<button type="button" class="tile" data-tab="${TAB_OF[k]}" aria-label="${esc(`${name}: ${WORD[r.state]}. ${r.text || what}`)}">
+      <span class="dot ${r.state}${r.state === "grey" ? " checking" : ""}"></span><b>${esc(name)}</b><span class="w ${r.state}">${WORD[r.state]}</span>
+      <span class="t">${esc(r.text || what)}</span></button>`;
+  }).join("");
+  const st = CHECKS.map(([k]) => (R[k] || {}).state || "grey"), bad = st.filter((s) => s === "red").length, warn = st.filter((s) => s === "amber").length;
+  const [cls, text] = st.includes("grey") ? ["grey checking", "Checking…"] : bad ? ["red", `${bad} part${bad > 1 ? "s" : ""} of the system down`]
+    : warn ? ["amber", `Everything is working; ${warn} thing${warn > 1 ? "s" : ""} to watch`] : ["green", "Everything is working"];
+  $("head").innerHTML = `<span class="dot ${cls}"></span>${text}`;
+  if (data) {
+    const up = data.repos.filter((r) => r.ok).length, clients = new Set(data.repos.map((r) => r.client)).size;
+    const model = data.sys?.model?.version, last = data.sys?.reports?.[0];
+    $("facts").textContent = [`${up} of ${data.repos.length} repositories up across ${clients} clients`, model && `model ${model.slice(0, 7)} serving`,
+      last && (last.retrain ? "drift found, retrain due" : "no drift")].filter(Boolean).join(" · ");
+  }
+  // needs attention: every check that isn't green, then the data pipeline's own problems, worst first
+  const items = CHECKS.filter(([k]) => R[k] && ["red", "amber"].includes(R[k].state) && !(k === "data" && data?.pipe?.problems?.length))
+    .map(([k, name]) => ({ st: R[k].state, where: name, what: R[k].text || "", tab: TAB_OF[k] }));
+  for (const p of data?.pipe?.problems || []) items.push({ st: p[2], where: `${p[0]} · ${p[1]}`, what: p[3], tab: "data" });
+  items.sort((a, b) => RANK[a.st] - RANK[b.st]);
+  const shown = items.slice(0, 6);
+  $("attn").innerHTML = st.includes("grey") ? `<li class="empty">Checking…</li>`
+    : shown.length ? shown.map((i) => `<li data-tab="${i.tab}" tabindex="0" role="link"><span class="dot ${i.st}" style="width:10px;height:10px"></span><span class="where">${esc(i.where)}</span><span class="what">${esc(i.what)}</span></li>`).join("")
+      + (items.length > shown.length ? `<li class="empty">and ${items.length - shown.length} more in their tabs</li>` : "")
+    : `<li class="empty">Nothing: every part is green</li>`;
+}
+
+/* ---------- one round ---------- */
+async function check() {
+  $("again").disabled = true;
+  const R = {}, at = new Date();
+  renderSystem(R);
+  if (!CONFIG) {
+    const c = await timed("/ops/config"); CONFIG = c.body || {}; SLOW_MS = CONFIG.slow_ms || SLOW_MS;
+    if (CONFIG.urls?.views) { $("sitelink").href = CONFIG.urls.views; $("sitelink").hidden = false; }
+  }
+  const [home, sys, scopes, pp] = await Promise.all([site("/api/home"), site("/api/system"), site("/api/scopes"), timed("/ops/pipeline")]);
+  const pipe = { ok: !!pp.body?.ok, body: pp.body?.view, error: pp.body?.error };
+  const s = sys.ok ? sys.body : null, errs = s?.errors || {};
+  if (s?.links?.monitoring) { $("monitoring").href = s.links.monitoring; $("monitoring").hidden = false; }
+
+  const run = home.body?.meta?.run_id;
+  R.site = home.ok && run ? { state: "green", text: `block ${run.slice(0, 8)}` } : { state: "red", text: home.error || `HTTP ${home.status}` };
+  R.health = s?.model?.version && !errs.model ? { state: "green", text: `model ${s.model.version.slice(0, 7)}` } : { state: "red", text: "/health unavailable" };
+  const deploys = errs.deploys ? null : s?.deploys, serving = (deploys || []).filter((d) => d.traffic_percent > 0);
+  const champ = serving.find((d) => d.kind === "champion" && d.traffic_percent === 100), planted = serving.find((d) => d.kind === "planted test");
+  R.deploys = !deploys ? { state: "red", text: "unavailable" } : planted ? { state: "red", text: `planted image serving ${planted.traffic_percent}%` }
+    : champ ? { state: "green", text: `${champ.revision} at 100%` } : serving.length ? { state: "amber", text: "traffic split" } : { state: "red", text: "nothing serving" };
+  const last = errs.reports ? null : s?.reports?.[0];
+  if (!last) R.refresh = R.drift = { state: "red", text: "no monitoring report" };
+  else {
+    const h = hours(last.at);
+    R.refresh = { state: h <= FRESH_H ? "green" : h <= STALE_H ? "amber" : "red", text: `last report ${ago(last.at)}` };
+    R.drift = last.retrain ? { state: "amber", text: `retrain due: ${why(last)}` } : { state: "green", text: "no drift" };
+  }
+
+  {
+    const sc = (await timed("/ops/score")).body || { ok: false, error: "the console didn't answer" };
+    const ok = sc.ok && typeof sc.body?.risk === "number";
+    R.score = !ok ? { state: "red", text: sc.error || `HTTP ${sc.status}` }
+      : !sc.cors ? { state: "amber", text: `answers (risk ${sc.body.risk.toFixed(2)}), but CORS doesn't let the website in: Score it fails in browsers` }
+      : { state: sc.ms > SLOW_MS ? "amber" : "green", text: `risk ${sc.body.risk.toFixed(2)} in ${sc.ms} ms, CORS ok` };
+    latency.push({ at, ms: ok ? sc.ms : null });
+    const v = { score: sc.body?.model?.version, health: s?.model?.version, champ: (champ?.tags || []).find((t) => t.startsWith("c-"))?.slice(2) };
+    R.model = !v.score || !v.health ? { state: "red", text: "a source named no model" }
+      : same(v.score, v.health) && (!v.champ || same(v.score, v.champ)) ? { state: "green", text: `all say ${v.score.slice(0, 7)}` } : { state: "red", text: "versions differ" };
+  }
+
+  R.pipelines = await pipelines();
+  const cells = sec(pipe.body, "Pipeline by repository")?.rows, problems = sec(pipe.body, "Problems")?.rows || [];
+  const stepNames = (sec(pipe.body, "Steps")?.rows || []).map((r) => r[0]);
+  if (!pipe.ok || !cells) R.data = { state: "amber", text: pipe.error || "the pipeline view didn't answer" };
+  else {
+    const red = problems.filter((p) => p[2] === "red"), amber = problems.filter((p) => p[2] === "amber");
+    R.data = red.length ? { state: "red", text: `${red.length} step${red.length > 1 ? "s" : ""} left nothing: ${red.slice(0, 3).map((p) => `${p[0]} ${p[1]}`).join(", ")}` }
+      : amber.length ? { state: "amber", text: `${amber.length} partial: ${amber.slice(0, 3).map((p) => `${p[0]} ${p[1]}`).join(", ")}` }
+      : { state: "green", text: "every step, every client" };
+  }
+
+  const api = {};
+  for (const [repo, , sites] of sec(scopes.body, "Retiring APIs")?.rows || []) api[repo] = (api[repo] || 0) + (sites || 0);
+  const names = (home.body?.links || []).map((l) => l[0]).filter((r) => typeof r === "string" && r.includes("/"));
+  const repos = [];
+  for (let i = 0; i < names.length; i += 4) {   // 4 at a time: views.py answers one request at a time
+    repos.push(...await Promise.all(names.slice(i, i + 4).map(async (repo) => {
+      const r = await site(`/api/home?repo=${encodeURIComponent(repo)}`), head = sec(r.body, "Headline")?.rows?.[0];
+      return { repo, client: clientOf(repo), ok: r.ok, ms: r.ms, error: r.error, files: head?.[0], changed: head?.[1] };
+    })));
+  }
+  data = { repos, api, sys: s, R, pipe: cells ? { cells, problems, steps: stepNames, note: sec(pipe.body, "Pipeline by repository")?.note } : null };
+  const clients = [...new Set(repos.map((r) => r.client))].sort((a, b) => a.localeCompare(b));
+  const sel = $("client"), keep = sel.value || new URLSearchParams(location.search).get("client") || "";
+  sel.innerHTML = `<option value="">All clients</option>` + clients.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  sel.value = clients.includes(keep) ? keep : "";
+  renderSystem(R); renderClient(); renderModel();
+  $("when").textContent = "Checked " + at.toLocaleTimeString();
+  $("again").disabled = false;
+}
+
+/* light or dark: light unless ?theme=dark or this browser last chose dark (kept per viewer, if storage works) */
+function setTheme(t, keep) {
+  document.documentElement.dataset.theme = t;
+  $("theme").textContent = t === "dark" ? "Light" : "Dark";
+  $("theme").setAttribute("aria-label", `Switch to ${t === "dark" ? "light" : "dark"} mode`);
+  $("theme").setAttribute("aria-pressed", String(t === "dark"));
+  if (keep) try { localStorage.setItem("meridian-status-theme", t); } catch (e) { /* private window: not kept */ }
+}
+let saved = null;
+try { saved = localStorage.getItem("meridian-status-theme"); } catch (e) { /* not kept */ }
+const asked = new URLSearchParams(location.search).get("theme");
+setTheme(asked === "dark" || asked === "light" ? asked : saved === "dark" ? "dark" : "light", false);
+$("theme").addEventListener("click", () => { setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true); renderClient(); renderModel(); });
+$("client").addEventListener("change", () => {
+  const u = new URL(location); $("client").value ? u.searchParams.set("client", $("client").value) : u.searchParams.delete("client");
+  history.replaceState(null, "", u); renderClient();
+});
+$("again").addEventListener("click", check);
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest("[role=tab]"); if (tab) return showTab(tab.id.slice(2));
+  const to = e.target.closest("[data-tab]"); if (to) showTab(to.dataset.tab);
+});
+document.addEventListener("keydown", (e) => {
+  const tab = e.target.closest("[role=tab]");
+  if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    const i = TABS.findIndex(([t]) => `t-${t}` === tab.id), j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
+    showTab(TABS[j][0], true); e.preventDefault();
+  }
+  const to = e.target.closest("li[data-tab]"); if (to && (e.key === "Enter" || e.key === " ")) { showTab(to.dataset.tab); e.preventDefault(); }
+});
+addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+renderSystem({});
+showTab(location.hash.slice(1));
+let resized;
+addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { renderClient(); renderModel(); }, 150); });
+check();
+setInterval(() => { if (!document.hidden) check(); }, EVERY_MS);
+</script>
+</body>
+</html>

@@ -451,6 +451,103 @@ def scopes(b):
                                                                            "stalled teams", "status"], rows)])
 
 
+# The pipeline's steps as each leaves rows in the block, per repository: (step, what it makes, the query counting a
+# repository's rows, who it's expected for). "all": every repository; "tracker": a dataset with a ticket tracker
+# (meridian.toml [datasets.*] tracker); "symbols": a dataset that tracks retiring APIs; "sites": a repository with
+# call sites after the join. Counts only, and parse errors with their file: no person, no text from a commit.
+STEPS = (
+    ("collect", "commits", "SELECT repo, count(*) FROM git_commit GROUP BY repo", "all"),
+    ("tickets", "commits linked to tickets", "SELECT repo, count(*) FROM commit_ticket GROUP BY repo", "tracker"),
+    ("bug history", "bug-introducing commits (SZZ)", "SELECT repo, count(*) FROM bug_inducing GROUP BY repo",
+     "tracker"),
+    ("owners", "files with an owner team", "SELECT repo, count(*) FROM file_owner WHERE owner_team != 'unowned' "
+     "GROUP BY repo", "all"),
+    ("scan", "uses of a retiring API found", "SELECT repo, count(*) FROM candidate GROUP BY repo", "symbols"),
+    ("resolve", "uses resolved to their target", "SELECT repo, count(*) FROM resolution WHERE detection != "
+     "'ast_unresolved' GROUP BY repo", "symbols"),
+    ("join", "call sites", "SELECT repo, count(DISTINCT call_site_id) FROM call_site c WHERE known_at <= "
+     "(SELECT snapshot_at FROM run WHERE run_id = :run) AND status = 'present' AND known_at = (SELECT max(known_at) "
+     "FROM call_site d WHERE d.call_site_id = c.call_site_id AND d.known_at <= (SELECT snapshot_at FROM run "
+     "WHERE run_id = :run)) GROUP BY repo", "symbols"),
+    ("graph", "APIs with a blast radius", "SELECT repo, count(*) FROM blast_radius GROUP BY repo", "sites"),
+)
+
+
+RESOLVE_WARN = 0.25   # a quarter of a repository's uses unresolved is a problem; fewer are references the join skips
+
+
+def _count(db, sql, run=None):
+    try:
+        return dict(db.execute(sql, {"run": run}).fetchall())
+    except sqlite3.Error:  # a step whose table this block doesn't have: nothing from it
+        return {}
+
+
+def pipeline(b):
+    """Every repository by every pipeline step: what the step left in the block, and whether that's a problem. For
+    the on-call console (Model-Deployment/ops); the website never serves it.
+    green: rows where rows are expected; amber: rows, but some failed (unparsed files, unresolved uses); red: none
+    where some are expected; grey: not expected for this repository (no tracker, no tracked API)."""
+    datasets = (b.cfg or {}).get("datasets", {})
+    tracker, symbols, configured = set(), set(), set()
+    for d in datasets.values():
+        for r in d.get("repos", ()):
+            name = r if isinstance(r, str) else r.get("name") or r.get("repo")
+            configured.add(name)
+            if d.get("tracker", "none") != "none":
+                tracker.add(name)
+            if d.get("symbols"):
+                symbols.add(name)
+    # every repository the config or the run names, so one whose collect left nothing is a red row, not a missing one
+    repos = sorted((configured | set(b.shas) | set(_count(b.db, STEPS[0][2]))) - {None})
+    counts = {step: _count(b.db, sql, b.run_id) for step, _, sql, _ in STEPS}
+    failed = {}
+    if _table(b.db, "parse_failure"):
+        for repo, path, error in b.db.execute("SELECT repo, path, error FROM parse_failure ORDER BY repo, path"):
+            failed.setdefault(repo, []).append(f"{path}: {error}")
+    unresolved = _count(b.db, "SELECT repo, count(*) FROM resolution WHERE detection = 'ast_unresolved' GROUP BY repo")
+    rows, problems = [], []
+    for repo in repos:
+        for step, what, _, rule in STEPS:
+            n = counts[step].get(repo, 0)
+            expected = (rule == "all" or (rule == "tracker" and repo in tracker) or
+                        (rule == "symbols" and repo in symbols) or (rule == "sites" and counts["join"].get(repo)))
+            issue = ""
+            if not expected:
+                state, detail = "grey", {"tracker": "no ticket tracker for this repository", "symbols":
+                                         "no retiring API tracked here", "sites": "no call sites to walk"}.get(rule, "")
+                if n:
+                    state, detail = "green", f"{n:,} {what}"
+            elif not n:
+                state, detail = "red", f"no {what}"
+                issue = f"{step} produced nothing for {repo}"
+            elif step == "scan" and failed.get(repo):
+                state, detail = "amber", f"{n:,} {what}; {len(failed[repo])} files couldn't be parsed"
+                more = len(failed[repo]) - 5
+                issue = "; ".join(failed[repo][:5]) + (f"; and {more} more" if more > 0 else "")
+            elif step == "resolve" and unresolved.get(repo, 0) >= RESOLVE_WARN * (n + unresolved.get(repo, 0)):
+                u = unresolved[repo]
+                state, detail = "amber", f"{n:,} {what}; {u} unresolved ({u / (n + u):.0%})"
+                issue = (f"{u} of {n + u} uses of a retiring API ({u / (n + u):.0%}) couldn't be resolved to their "
+                         f"target: the join can't place them")
+            else:
+                u = unresolved.get(repo) if step == "resolve" else 0
+                state, detail = "green", f"{n:,} {what}" + (f"; {u} unresolved" if u else "")
+            rows.append([repo, step, state, n, detail])
+            if issue:
+                problems.append([repo, step, state, issue])
+    who = {"all": "every repository", "tracker": "repositories with a ticket tracker",
+           "symbols": "repositories that track a retiring API", "sites": "repositories with call sites"}
+    steps = [[step, what, who[rule]] for step, what, _, rule in STEPS]
+    return page(b, "pipeline", "Pipeline by repository", {}, [
+        table("Steps", ["step", "what it makes", "expected for"], steps),
+        table("Pipeline by repository", ["repo", "step", "state", "rows", "detail"], rows,
+              f"block {b.run_id[:8]}, run status {b.status}, snapshot {b.at}"),
+        table("Problems", ["repo", "step", "state", "what"], problems,
+              "" if problems else "every step left rows wherever rows are expected"),
+    ])
+
+
 AGENT_FILES = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 EXPORT_LINES = 300
 
