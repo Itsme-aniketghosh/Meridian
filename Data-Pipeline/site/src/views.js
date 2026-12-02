@@ -1,6 +1,6 @@
 /* The four doors of 02-product, each one views.py endpoint: staff, owner, consumer, push, plus the ticket tools. */
 import React, { useState, useEffect } from "react";
-import { html, useApi, qs, sec, recs, n, fmt, daysSince, short, Icon, IC, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, Table, RISK } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK } from "./lib.js";
 
 const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : null}</div>${children}</div>`;
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
@@ -124,12 +124,12 @@ export function Team({ go, params }) {
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${v.meta} />
-      <${Head} title=${params.team} sub=${html`Your <code>${v.scope.symbol}</code> calls in <span class="mono">${v.scope.repo}</span>, file by file. Each has the codemod's one-line swap, except where a person has to decide.`} />
+      <${Head} title=${short(params.team)} sub=${html`Your <code>${v.scope.symbol}</code> calls in <span class="mono">${v.scope.repo}</span>, file by file. Each has the codemod's one-line swap, except where a person has to decide.`} />
       <div class="figures"><${Fig} v=${n(sites)} l="call sites left" /><${Fig} v=${n(files ? files.rows.length : 0)} l="files" />
         <${Fig} v=${n((sec(v, "Blocked by") || { rows: [] }).rows.length)} l="sites blocked by others" /><${Fig} v=${n((sec(v, "You are blocking") || { rows: [] }).rows.length)} l="teams you block" /></div>
-      ${v.sections.filter((s) => s.title !== "Diffs").map((s) => html`<${Section} key=${s.title} s=${s} max=${15} />`)}
+      ${v.sections.filter((s) => s.title !== "Diffs" && !(s.rows && !s.rows.length)).map((s) => html`<${Section} key=${s.title} s=${s} max=${15} />`)}
       ${diffs && diffs.diffs.length > 1 ? html`<div class="acts"><${CopyBtn} text=${allSwaps} id="all" label=${`Copy all ${diffs.diffs.length} swaps`} copied=${copied} copy=${copy} /></div>` : null}
-      ${diffs ? html`<${Section} s=${diffs} />` : null}
+      ${diffs && diffs.diffs.length ? html`<${Section} s=${diffs} />` : null}
       <p class="sub" style=${{ whiteSpace: "normal" }}>A call inside an <code>except</code> block has no swap: a person decides the handling.</p>
     </div>
     <aside class="peek"><div class="peek-in">
@@ -189,7 +189,7 @@ export function Push({ go, params }) {
     </div>
     <aside class="peek" aria-live="polite"><div class="peek-in">
       <div class="pk-title"><h2>Review priority</h2><span class="sub" style=${{ whiteSpace: "normal" }}>How closely to review a Spark change, learned from which past changes later needed a bug fix. A suggestion for the reviewer: it never blocks a merge.</span></div>
-      <label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
+      <label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} disabled=${score.loading} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
         ${EXAMPLES.map(([r, c, why], k) => html`<option key=${c} value=${k}>${r} ${c.slice(0, 7)} · ${why}</option>`)}</select></label>
       <div><button class="btn" onClick=${run} disabled=${score.loading}>${score.loading ? "Scoring…" : "Score it"}</button></div>
       ${s ? html`<div class="score"><b>${priority(s.percentile_val).word}</b><span class="status"><span class=${"dot " + priority(s.percentile_val).dot} aria-hidden="true"></span><span class="word">${priority(s.percentile_val).how}</span></span></div>

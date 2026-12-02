@@ -3,7 +3,7 @@
    who to chase, a senior engineer the files to change and what blocks them, an intern a short list to start with.
    All from the existing views: /api/scopes, /api/owner (each team's status per API), /api/consumer, /api/home. */
 import React, { useState, useEffect, useMemo } from "react";
-import { html, get, useApi, qs, sec, recs, n, short, Icon, IC, Status, Loading, Failed } from "./lib.js";
+import { html, get, useApi, qs, sec, recs, n, short, Icon, IC, Loading, Failed } from "./lib.js";
 
 export const LEVELS = {
   lead: { label: "Tech lead", nav: ["work", "home", "retirements", "tickets"], sub: "Your team's migration: where it's stuck and who to chase" },
@@ -28,12 +28,17 @@ export function loadTeams() {
   return index;
 }
 /* the team list, retried every few seconds while it fails: on a cold start the service answers 500 or not at all until
-   it has read the block (about two minutes), and a visitor shouldn't have to refresh to get past that */
+   it has read the block (about two minutes), and a visitor shouldn't have to refresh to get past that. After three
+   minutes it's no cold start: the error shows */
+const TRIES = 36;
 export function useTeams() {
   const [s, setS] = useState({ loading: true });
   useEffect(() => {
-    let live = true, timer;
-    const tryLoad = () => loadTeams().then((data) => live && setS({ data }), () => { if (live) { setS({ loading: true, waking: true }); timer = setTimeout(tryLoad, 5000); } });
+    let live = true, timer, tries = 0;
+    const tryLoad = () => loadTeams().then((data) => live && setS({ data }), (e) => {
+      if (!live) return;
+      if (++tries < TRIES) { setS({ loading: true, waking: true }); timer = setTimeout(tryLoad, 5000); } else setS({ error: e.message });
+    });
     tryLoad();
     return () => { live = false; clearTimeout(timer); };
   }, []);
@@ -61,12 +66,14 @@ export function MyWork({ go, params, team, level }) {
       .catch(() => live && setViews({ error: true }));
     return () => { live = false; };
   }, [team, apis.length]);
-  if (teams.loading) return html`<${Loading} what="Loading your team" />`;
+  if (teams.loading) return html`<${Loading} what=${teams.waking ? "Starting up, one moment" : "Loading your team"} />`;
+  if (teams.error) return html`<${Failed} error=${teams.error} />`;
   const L = LEVELS[level];
   const head = html`<div class="page-h"><div><h1>My work</h1><p class="sub">${L.sub}</p></div><span class="who">${short(team)} · ${L.label}</span></div>`;
   if (!apis.length) return html`<div class="home">${head}<section class="card"><p class="empty-note">Your team doesn't call any API that's being retired. Nothing to do here.</p></section></div>`;
 
-  const ready = !views.error && apis.every((a) => views[a.symbol + a.repo]);
+  if (views.error) return html`<div class="home">${head}<${Failed} error="Your team's files didn't load" /></div>`;
+  const ready = apis.every((a) => views[a.symbol + a.repo]);
   /* one row per file: a file can call several of the APIs (Django's own i18n tests call four), so its calls are summed
      across them, its bug history is the file's, and it opens on the API it calls most */
   const byPath = new Map();

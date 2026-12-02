@@ -5,7 +5,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./site.css";
-import { html, useApi, sec, recs, n, fmt, short, Icon, IC, Logo } from "./lib.js";
+import { html, useApi, sec, recs, short, Icon, IC, Logo } from "./lib.js";
 import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
 import { MyWork, LEVELS, useTeams, teamOrder } from "./work.js";
@@ -73,7 +73,7 @@ function Welcome({ pick, onOpen, onCancel }) {
       <label>Your role<select id="w-level" value=${level} onChange=${(e) => setLevel(e.target.value)}>
         ${Object.entries(LEVELS).map(([k, l]) => html`<option key=${k} value=${k}>${l.label}</option>`)}</select></label>
       ${needsTeam ? html`<label>Your team<select id="w-team" value=${chosen} disabled=${!order.length} onChange=${(e) => setTeam(e.target.value)}>
-        <option value="">${order.length ? "Choose a team" : teams.waking ? "Starting up, one moment…" : "Loading teams…"}</option>
+        <option value="">${order.length ? "Choose a team" : teams.error ? "Couldn't load the teams: reload the page" : teams.waking ? "Starting up, one moment…" : "Loading teams…"}</option>
         ${order.map((t) => html`<option key=${t} value=${t}>${short(t)}</option>`)}</select></label>` : null}
       <div class="acts"><button class="btn" type="submit" disabled=${!ok}>Open my view</button>${pick ? html`<button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button>` : null}</div>
     </form>
@@ -139,7 +139,7 @@ function App() {
     </nav>
     <main>
       <div class="top">${path.map((c, k) => html`<${React.Fragment} key=${k}>${k ? html`<span class="sep">/</span>` : null}${k === path.length - 1 ? html`<b>${c}</b>` : html`<span>${c}</span>`}</${React.Fragment}>`)}</div>
-      <div class="view" key=${view + JSON.stringify(params) + (view === "work" ? shownTeam + level : "")}><${V} go=${go} params=${params} team=${shownTeam} level=${level} /></div>
+      <div class="view" key=${view + (view === "push" ? "" : JSON.stringify(params)) + (view === "work" ? shownTeam + level : "")}><${V} go=${go} params=${params} team=${shownTeam} level=${level} /></div>
     </main>
     ${cmd ? html`<${Command} onClose=${() => setCmd(false)} go=${go} />` : null}
   </div>`;
