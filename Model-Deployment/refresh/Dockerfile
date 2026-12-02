@@ -12,10 +12,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl libgomp1 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-ARG GIT_SHA=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MERIDIAN_GIT_SHA=${GIT_SHA} \
     MERIDIAN_DATA=/work \
     MLFLOW_TRACKING_URI=sqlite:////work/mlflow.db
 
@@ -23,6 +21,10 @@ WORKDIR /app
 # Only the job's packages (refresh/requirements.txt), at the pipeline's pins: no DVC, no LLM clients, no shap
 COPY Model-Deployment/refresh/requirements.txt Model-Deployment/refresh/requirements.txt
 RUN pip install --no-cache-dir -r Model-Deployment/refresh/requirements.txt
+
+# The commit comes after the packages: before them, every commit rebuilt the pip layer (~90 s a build)
+ARG GIT_SHA=unknown
+ENV MERIDIAN_GIT_SHA=${GIT_SHA}
 
 # The data pipeline: its parts and the files they read next to them (common.HERE)
 COPY Data-Pipeline/meridian Data-Pipeline/meridian

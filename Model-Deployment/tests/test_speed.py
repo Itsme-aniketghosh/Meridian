@@ -45,6 +45,16 @@ class Layers(unittest.TestCase):
         self.assertGreater(self.index(r"COPY Model-Deployment/serve/ "), self.index(r"COPY Model-Pipeline/registry/"))
 
 
+class CommitAfterPackages(unittest.TestCase):
+    def test_git_sha_comes_after_pip_install(self):
+        # an ARG that changes every commit misses the cache for every layer after it: pip must come first
+        for path in ("Model-Pipeline/Dockerfile", "Model-Deployment/refresh/Dockerfile"):
+            text = (REPO / path).read_text(encoding="utf-8")
+            with self.subTest(path=path):
+                self.assertGreater(text.index("ARG GIT_SHA"), text.index("RUN pip install"))
+                self.assertGreater(text.index("MERIDIAN_GIT_SHA"), text.index("RUN pip install"))
+
+
 class Workflow(unittest.TestCase):
     build = DEPLOY_YML[DEPLOY_YML.index("- name: Build the serving image"):
                        DEPLOY_YML.index("- name: Smoke test, the image on the runner")]
