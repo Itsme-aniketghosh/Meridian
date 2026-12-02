@@ -870,6 +870,64 @@ class RealBlock(unittest.TestCase):
             self.assertFalse(any(n.search(text) for n in names), f"a person's name on {p}")
 
 
+class Pipeline(unittest.TestCase):
+    """/api/pipeline: every repository by every pipeline step, and where a step left nothing or failed."""
+
+    def block(self, plant=None, tracker=True):
+        db, run_id = V.fixture_db()
+        self.addCleanup(db.close)
+        if plant:
+            plant(db, run_id)
+            db.commit()
+        cfg = {**CFG, "datasets": {"t": {"repos": ["acme/shop"], "tracker": "jira" if tracker else "none",
+                                         "symbols": ["x"]}}}
+        return V.Block(db, cfg, run_id)
+
+    def cells(self, b):
+        v = V.pipeline(b)
+        grid = {(r[0], r[1]): r for r in v["sections"][1]["rows"]}
+        return grid, v["sections"][2]["rows"]
+
+    def test_every_repository_by_every_step(self):
+        grid, problems = self.cells(self.block(tracker=False))
+        self.assertEqual({s for _, s in grid}, {s for s, *_ in V.STEPS})
+        self.assertEqual(grid[("acme/shop", "collect")][2], "green")
+        self.assertEqual(grid[("acme/shop", "tickets")][2:], ["grey", 0, "no ticket tracker for this repository"])
+        self.assertNotIn("tickets", [p[1] for p in problems])
+
+    def test_an_expected_step_that_left_nothing_is_red_and_named(self):
+        grid, problems = self.cells(self.block(lambda db, run: db.execute("DELETE FROM git_commit")))
+        self.assertEqual(grid[("acme/shop", "collect")][2], "red")
+        self.assertIn(["acme/shop", "collect", "red", "collect produced nothing for acme/shop"], problems)
+
+    def test_a_file_that_failed_to_parse_is_amber_with_its_path_and_error(self):
+        def plant(db, run):
+            db.execute("INSERT INTO candidate (run_id, repo, path, line, col, symbol, role, scope, text, junk, "
+                       "file_kind) VALUES (?, 'acme/shop', 'shop/a.py', 1, 0, 'x', 'call', '<module>', 'x()', "
+                       "'none', 'py')", (run,))
+            db.execute("INSERT INTO parse_failure VALUES (?, 'acme/shop', 'shop/broken.py', 'syntax error at line 3')",
+                       (run,))
+        grid, problems = self.cells(self.block(plant))
+        self.assertEqual(grid[("acme/shop", "scan")][2], "amber")
+        self.assertIn(["acme/shop", "scan", "amber", "shop/broken.py: syntax error at line 3"], problems)
+
+    def test_mostly_unresolved_uses_are_amber(self):
+        def plant(db, run):
+            for line in range(1, 8):
+                db.execute("INSERT INTO resolution (run_id, repo, path, line, col, symbol, detection, via, resolver) "
+                           "VALUES (?, 'acme/shop', 'shop/u.py', ?, 0, 'x', 'ast_unresolved', 'none', 'jedi')",
+                           (run, line))
+        grid, problems = self.cells(self.block(plant))
+        self.assertEqual(grid[("acme/shop", "resolve")][2], "amber")
+        self.assertTrue(any(p[1] == "resolve" and "couldn't be resolved" in p[3] for p in problems))
+        grid, _ = self.cells(self.block())
+        self.assertEqual(grid[("acme/shop", "resolve")][2], "green")
+
+    def test_not_on_the_website(self):   # the on-call console's, not the public site's
+        with self.assertRaises(V.NotFound):
+            V.route(self.block(), "/api/pipeline")
+
+
 class Extra(unittest.TestCase):
     """--extra: a deployment's own JSON routes (the system panel) next to the views, read without the block."""
 
