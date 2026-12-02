@@ -250,6 +250,15 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 - **Style:** grid rows, min 48px, 8px vertical padding, hairline bottom, name in 500 ink with a 12px tertiary sub-line, numbers right-aligned.
 - **States:** pointer hover gets the hover wash; the current row (`aria-current`) and pressed rows get the select wash. J/K and arrows move, Enter opens, double-click opens.
 
+### Key numbers
+- A row of up to four figures (26px/600, tabular) with a 13px secondary label and an optional 12px tertiary line that wraps rather than truncates. No tile and no box: the figures sit on the page, split by inset vertical hairlines (two per row under 900px). A clickable one gets the hover wash on 8px corners and presses to 0.98.
+
+### Attention rows
+- A list row with the status dot, a 500 ink title, a tertiary sub-line and a right-hand action ("See why it's stuck →", 12px tertiary, ink on hover with the arrow nudged 2px). A row with no status keeps the dot's column empty: no grey bullet.
+
+### Who's looking (demo only)
+- The welcome screen asks for a role and a team (shown by repository name), then opens that level's first page; the sidebar shows the choice with a ghost Change. A tech lead or engineer whose team is named after a repository opens Overview on that repository. In a company, sign-in decides this instead.
+
 ### Tables
 - 13px, tabular figures, 12px tertiary 500 column heads with a hairline under them, hairline rows, first column in ink, numeric columns right-aligned. Ten to twelve rows show; a ghost "Show all N" expands.
 
@@ -275,6 +284,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 
 - **Keyboard actions are not animated.** J/K, Enter and ⌘K move or open instantly; no scroll animation, no slide.
 - **Page change:** the view fades in over 140ms (opacity only).
+- **Welcome:** the demo's first screen rises 6px and fades in over 320ms on the strong ease-out, once per tab; none under reduced motion.
 - **Bars** grow from the left over 260ms on `cubic-bezier(0.23, 1, 0.32, 1)`.
 - **Feedback:** hover washes 120–160ms ease; press scales 0.97–0.99 over 150–160ms; the export dialog pops from 0.98 over 160ms.
 - **Spinner:** 600ms linear rotation, 2s under reduced motion.

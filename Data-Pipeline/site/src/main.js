@@ -74,7 +74,7 @@ function Welcome({ pick, onOpen, onCancel }) {
         ${Object.entries(LEVELS).map(([k, l]) => html`<option key=${k} value=${k}>${l.label}</option>`)}</select></label>
       ${needsTeam ? html`<label>Your team<select id="w-team" value=${chosen} disabled=${!order.length} onChange=${(e) => setTeam(e.target.value)}>
         <option value="">${teams.error ? "Couldn't load the teams" : order.length ? "Choose a team" : "Loading teams…"}</option>
-        ${order.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}</select></label>` : null}
+        ${order.map((t) => html`<option key=${t} value=${t}>${short(t)}</option>`)}</select></label>` : null}
       <div class="acts"><button class="btn" type="submit" disabled=${!ok}>Open my view</button>${pick ? html`<button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button>` : null}</div>
     </form>
     <p class="welcome-note">In a company, sign-in decides this: each person sees only their own team's pages. This demo lets you pick, and switch.</p>
@@ -132,7 +132,7 @@ function App() {
       <a class="ws" href=${href(start)} aria-label="Meridian"><${Logo} h=${15} /></a>
       <button class="search" onClick=${() => setCmd(true)}><${Icon} d=${IC.search} size=${14} /><span class="lbl">Jump to</span><kbd>⌘K</kbd></button>
       <div class="viewer"><span class="group" style=${{ padding: 0 }}>Viewing as</span>
-        <div class="viewer-who"><span><b>${LEVELS[level].label}</b>${shownTeam ? html`<small title=${shownTeam}>${shownTeam}</small>` : html`<small>Every team</small>`}</span>
+        <div class="viewer-who"><span><b>${LEVELS[level].label}</b>${shownTeam ? html`<small title=${shownTeam}>${short(shownTeam)}</small>` : html`<small>Every team</small>`}</span>
           <button class="btn ghost sm" onClick=${() => setChoosing(true)}>Change</button></div></div>
       <div class="nav">${LEVELS[level].nav.map(navLink)}</div>
       <div class="side-foot"><${ThemeSwitch} /><span>Read-only · teams only, never people</span></div>

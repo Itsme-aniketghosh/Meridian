@@ -44,7 +44,7 @@
 .tbl .r { text-align: right; }
 .tbl td.r, .tbl td.mono { overflow-wrap: normal; white-space: nowrap; }
 .tbl td.mono { font-size: 12px; }
-.btn.more { font-size: 12px; }
+.btn.more { font-size: 12px; justify-self: start; }
 .section-h .headline { font-weight: 500; color: var(--text); font-size: 13px; }
 .texts { display: grid; gap: 14px; }
 .texts .note .body, .note .body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
@@ -80,37 +80,47 @@
 .page-h .sub { margin-top: 4px; }
 .page-acts { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .page-acts .repo-pick { display: grid; }
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.kpi { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane);
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: -16px; }
+/* key numbers sit on the page, split by hairlines (the Hairline-and-Space Rule): no tile, no box */
+.kpi { position: relative; display: grid; align-content: start; gap: 4px; padding: 12px 16px; border: 0; border-radius: 8px; background: none;
   text-align: left; font: inherit; color: inherit; min-width: 0; }
-button.kpi { cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
-@media (hover: hover) { button.kpi:hover { border-color: var(--line-2); background: var(--hover); } }
+.kpi + .kpi::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
+button.kpi { cursor: pointer; transition: background-color 150ms ease, transform 150ms var(--ease); }
+button.kpi:active { transform: scale(0.98); }
+@media (hover: hover) { button.kpi:hover { background: var(--hover); } }
 .kpi b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .kpi span { font-size: 13px; color: var(--text-2); }
-.kpi small { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi small { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 4px; } .kpi:nth-child(odd)::before { display: none; } }
 .attention .list { border-top: 0; }
 .row.att { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding-inline: 4px; }
 .row.att .name { display: block; color: var(--text); font-weight: 500; }
 .row.att .sub { display: block; }
-.att-act { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
-@media (hover: hover) { .row.att:hover .att-act { color: var(--text); } }
+.att-act { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); white-space: nowrap; transition: color 150ms ease; }
+.att-act svg { transition: transform 160ms var(--ease); }
+@media (hover: hover) { .row.att:hover .att-act { color: var(--text); } .row.att:hover .att-act svg { transform: translateX(2px); } }
+/* a dot is a status (the Dot-and-Word Rule): a row with no status keeps the column, not a grey bullet */
+.row.att .dot:not(.held):not(.wait):not(.ok):not(.done) { visibility: hidden; }
 @media (max-width: 640px) { .att-act { display: none; } }
 .problems.two { grid-template-columns: minmax(0, 1fr); }
 
 /* ---------- who's looking: role and team, the demo's stand-in for an admin's assignment ---------- */
 .viewer { display: grid; gap: 6px; padding: 10px 8px 6px; border-top: 1px solid var(--line); margin-top: 6px; }
-.viewer select { font: 13px var(--sans); color: var(--text); background: var(--pane); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 8px; width: 100%; }
 .who { font-size: 12px; color: var(--text-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 
 /* ---------- the demo's welcome: who's looking (a company's sign-in decides this instead) ---------- */
 .welcome { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; background: var(--bg); }
-.welcome-in { width: 100%; max-width: 520px; display: grid; gap: 16px; }
+.welcome-in { width: 100%; max-width: 520px; display: grid; gap: 16px; animation: welcomeIn 320ms var(--ease) both; }
+/* the first screen a visitor sees, once per tab: worth a short arrival; never on the app's own navigation */
+@keyframes welcomeIn { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .welcome-in { animation: none; } }
 .welcome-in h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 8px; }
 .welcome-in > .sub { font-size: 15px; color: var(--text-2); white-space: normal; overflow: visible; }
 .welcome-form { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane); margin-top: 8px; }
 .welcome-form label { display: grid; gap: 6px; font-size: 12px; color: var(--text-3); }
-.welcome-form select { font: 14px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; }
+.welcome-form select { font: 14px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 7px; padding: 8px 10px; min-height: 40px; transition: border-color 150ms ease; }
+@media (hover: hover) { .welcome-form select:not(:disabled):hover { border-color: var(--text-3); } }
+.welcome-form select:disabled { color: var(--text-3); cursor: progress; }
 .welcome-form .btn { justify-self: start; margin-top: 4px; }
 .welcome-note { font-size: 12px; color: var(--text-3); }
 .viewer-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

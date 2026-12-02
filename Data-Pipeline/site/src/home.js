@@ -196,9 +196,13 @@ function attention(repo, scopes) {
   return items;
 }
 
-export function Home({ go, params }) {
-  const { data: v, error, loading } = useApi("/api/home" + qs({ repo: params.repo }));
+export function Home({ go, params, team }) {
   const sc = useApi("/api/scopes");
+  /* a viewer whose team is named after a repository with retiring APIs opens on that repository, else the server's
+     default; a repo-style team waits for the (cached, fast) scopes list to tell which */
+  const mine = team && sc.data && recs(sec(sc.data, "Retiring APIs")).some((r) => r.repo === team) ? team : "";
+  const ask = params.repo || (team && team.includes("/") && !sc.data && !sc.error ? null : mine);
+  const { data: v, error, loading } = useApi(ask === null ? "" : "/api/home" + qs({ repo: ask }));
   const repo = useMemo(() => v && shape(v), [v]);
   const hottest = (r) => r.areas.reduce((b, a, i) => (a.changes_90 > r.areas[b].changes_90 ? i : b), 0);
   const [selBy, setSel] = useState({});
