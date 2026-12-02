@@ -97,3 +97,23 @@ button.kpi { cursor: pointer; transition: border-color 160ms ease, background-co
 @media (hover: hover) { .row.att:hover .att-act { color: var(--text); } }
 @media (max-width: 640px) { .att-act { display: none; } }
 .problems.two { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- who's looking: role and team, the demo's stand-in for an admin's assignment ---------- */
+.viewer { display: grid; gap: 6px; padding: 10px 8px 6px; border-top: 1px solid var(--line); margin-top: 6px; }
+.viewer select { font: 13px var(--sans); color: var(--text); background: var(--pane); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 8px; width: 100%; }
+.who { font-size: 12px; color: var(--text-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+
+/* ---------- the demo's welcome: who's looking (a company's sign-in decides this instead) ---------- */
+.welcome { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; background: var(--bg); }
+.welcome-in { width: 100%; max-width: 520px; display: grid; gap: 16px; }
+.welcome-in h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 8px; }
+.welcome-in > .sub { font-size: 15px; color: var(--text-2); white-space: normal; overflow: visible; }
+.welcome-form { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--pane); margin-top: 8px; }
+.welcome-form label { display: grid; gap: 6px; font-size: 12px; color: var(--text-3); }
+.welcome-form select { font: 14px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; }
+.welcome-form .btn { justify-self: start; margin-top: 4px; }
+.welcome-note { font-size: 12px; color: var(--text-3); }
+.viewer-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.viewer-who > span { display: grid; min-width: 0; }
+.viewer-who b { font-size: 13px; font-weight: 500; color: var(--text); }
+.viewer-who small { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
