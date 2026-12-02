@@ -13,6 +13,7 @@
 !Data-Pipeline/schema.sql
 !Data-Pipeline/KNOWLEDGE-BASE.md
 !Data-Pipeline/llm_cache/
+!Data-Pipeline/views_cache/
 !Data-Pipeline/tests/__init__.py
 !Data-Pipeline/tests/test_kb.py
 !Data-Pipeline/meridian/*.py

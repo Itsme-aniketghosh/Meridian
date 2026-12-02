@@ -38,6 +38,7 @@ One block is one SQLite connection, and A.point() aims its temp tables at one (r
 server answers one request at a time (a lock): parallel requests would re-aim each other's queries.
 """
 import argparse
+import hashlib
 import html
 import http.server
 import importlib
@@ -60,6 +61,12 @@ from meridian.pushcheck import NAMES as CHECKS, kb_queries
 from meridian.writer import missing_indexes
 
 VIEWS = ("staff", "owner", "consumer", "push", "tickets", "home", "scopes")
+# The block's texts, saved once per block (--save-texts) and committed: writing them at every start took ~95 s of a
+# ~100-120 s cold start on Cloud Run (RUN-LOG §17-18). A saved file is used only while its key matches: the block's
+# run, and the code, config and LLM cache that write the texts. Anything else, and the texts are written as before.
+TEXTS_DIR = Path(__file__).resolve().parents[1] / "views_cache"
+TEXTS_CODE = ("agents.py", "auditor.py", "common.py", "context.py", "fact_gate.py", "llm_cache.py", "pushcheck.py")
+TEXTS_FORMAT = 1  # bump when _texts changes what it keeps
 FIXTURE_NOTE = "fixture acme/shop (KNOWLEDGE-BASE.md): a made-up repo that tells 02-product's story, not real data"
 
 
@@ -74,7 +81,7 @@ def _table(db, name):
 class Block:
     """One block, read once: its run, its (repo, symbol) pairs and the writer's texts. The views read only this."""
 
-    def __init__(self, db, cfg, run_id, fixture=False, cache=None):
+    def __init__(self, db, cfg, run_id, fixture=False, cache=None, texts_file=None):
         self.db, self.cfg, self.q, self.fixture, self.cache = db, cfg, kb_queries(), fixture, cache
         row = db.execute("SELECT run_id, snapshot_at, status FROM run WHERE run_id = ?", (run_id,)).fetchone()
         if not row:
@@ -94,7 +101,38 @@ class Block:
         self.coverage = [dict(zip(("metric", "numerator", "denominator", "note"), r)) for r in db.execute(
             "SELECT metric, numerator, denominator, note FROM coverage WHERE run_id = ? ORDER BY metric",
             (run_id,))] if _table(db, "coverage") else []
-        self.texts = self._texts()
+        self.texts = self._saved_texts(texts_file) if texts_file else None
+        self.texts_saved = self.texts is not None
+        if self.texts is None:
+            self.texts = self._texts()
+
+    def texts_key(self):
+        """What the texts depend on beside the block: its run and snapshot, and the code, config and LLM cache that
+        write them. Line endings don't count, so a Windows checkout and the Linux image agree."""
+        here = Path(__file__).resolve().parent
+        cache_root = Path(getattr(self.cache, "root", here.parent / "llm_cache"))
+        d = hashlib.sha256(f"{TEXTS_FORMAT}|{self.run_id}|{self.at}".encode())
+        for p in [here / n for n in TEXTS_CODE] + [here.parent / "meridian.toml"] + sorted(cache_root.glob("*.json")):
+            d.update(p.name.encode() + b"\0" + p.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        return d.hexdigest()
+
+    def _saved_texts(self, path):
+        """The texts --save-texts kept for this block, or None (no file, or written by other code: the log says so)."""
+        path = Path(path)
+        if not path.is_file():
+            return None
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved.get("key") != self.texts_key():
+            log(f"{path.name}: written for other code or another block; writing the texts instead")
+            return None
+        return {tuple(k): t for *k, t in saved["texts"]}
+
+    def save_texts(self, path):
+        """Keep this block's texts for the next start: {key, run_id, texts: [[kind, repo, symbol, target, text]]}."""
+        rows = [[*k, t] for k, t in sorted(self.texts.items(), key=lambda kt: tuple(map(str, kt[0])))]
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps({"key": self.texts_key(), "run_id": self.run_id, "texts": rows},
+                                         sort_keys=True, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
 
     def _texts(self):
         """{(kind, repo, symbol, target): text dict}: the block's suggestion row for the same facts, else the template.
@@ -735,6 +773,8 @@ def main(argv=None):
     ap.add_argument("--site", type=Path, metavar="DIR",
                     help="with --serve: the website's files, served for every path but /api/ (index.html if none)")
     ap.add_argument("--path", default="/", help="without --serve: print this page's JSON (e.g. /api/tickets)")
+    ap.add_argument("--save-texts", action="store_true",
+                    help="write the block's texts to views_cache/<run_id>.json for the next start, and exit")
     a = ap.parse_args(argv)
     if a.site and not (a.site / "index.html").is_file():
         raise SystemExit(f"--site {a.site}: no index.html there")
@@ -760,8 +800,17 @@ def main(argv=None):
                 if missing := missing_indexes(db):  # a block written before them starts several times slower
                     log(f"the block has no {', '.join(missing)}: add them with "
                         f"python -m meridian.writer --run-id {a.run_id} --index --db {path}")
-                log(f"run {a.run_id}: writing the texts, templates or the committed cache (the LLM is off here)")
-            site = Site(Block(db, cfg, a.run_id, cache=Cache()), fixture)
+            texts_file = TEXTS_DIR / f"{a.run_id}.json"
+            real = Block(db, cfg, a.run_id, cache=Cache(), texts_file=None if a.save_texts else texts_file)
+            if a.save_texts:
+                real.save_texts(texts_file)
+                log(f"{len(real.texts)} texts for run {a.run_id} -> {texts_file}")
+                return 0
+            if a.serve is not None:
+                how = (f"read from {texts_file.name}" if real.texts_saved else
+                       "written: templates or the committed cache (the LLM is off here); --save-texts keeps them")
+                log(f"run {a.run_id}: {len(real.texts)} texts {how}")
+            site = Site(real, fixture)
             for v in VIEWS if a.serve is not None else ():  # decision 8's measure, logged on every start
                 log(f"  {v}: {site.rows[v]} rows on the real block, so from the "
                     f"{'real block' if site.pick(v) is site.real else 'fixture'}")
