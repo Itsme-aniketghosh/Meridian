@@ -15,14 +15,22 @@ export const LEVELS = {
 /* every team that still calls a retiring API, with its status per API. views.py answers one request at a time, so the
    owner views are read one after another, once per visit */
 let index = null;
+/* f over items, at most n at a time, answers in the items' order. The network waits overlap (the server still answers
+   one at a time, under its lock), but never more than views.py's instance takes at once ([services.views]
+   concurrency 20): more would start a second instance, and a cold one takes about two minutes */
+async function few(items, f, n = 6) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const k = next++; out[k] = await f(items[k]); } }));
+  return out;
+}
+
 export function loadTeams() {
   if (!index) index = (async () => {
     const scopes = recs(sec(await get("/api/scopes"), "Retiring APIs"));
+    const owners = await few(scopes, (s) => get(`/api/owner/${encodeURIComponent(s.symbol)}` + qs({ repo: s.repo })));
     const teams = {};
-    for (const s of scopes) {
-      const v = await get(`/api/owner/${encodeURIComponent(s.symbol)}` + qs({ repo: s.repo }));
-      for (const t of recs(sec(v, "Per team"))) (teams[t.team] = teams[t.team] || []).push({ symbol: s.symbol, repo: s.repo, ...t });
-    }
+    scopes.forEach((s, i) => { for (const t of recs(sec(owners[i], "Per team"))) (teams[t.team] = teams[t.team] || []).push({ symbol: s.symbol, repo: s.repo, ...t }); });
     return teams;
   })().catch((e) => { index = null; throw e; });
   return index;
@@ -62,7 +70,8 @@ export function MyWork({ go, params, team, level }) {
   const [views, setViews] = useState({});
   useEffect(() => {
     let live = true;
-    (async () => { const out = {}; for (const a of apis) out[a.symbol + a.repo] = await get(`/api/consumer/${encodeURIComponent(team)}` + qs({ symbol: a.symbol, repo: a.repo })); if (live) setViews(out); })()
+    few(apis, (a) => get(`/api/consumer/${encodeURIComponent(team)}` + qs({ symbol: a.symbol, repo: a.repo })))
+      .then((vs) => { if (live) setViews(Object.fromEntries(apis.map((a, i) => [a.symbol + a.repo, vs[i]]))); })
       .catch(() => live && setViews({ error: true }));
     return () => { live = false; };
   }, [team, apis.length]);
