@@ -212,6 +212,60 @@ class WriterText(unittest.TestCase):
             self.assertEqual([d for s in v["sections"] for d in s.get("diffs", [])], [], p)
 
 
+class SavedTexts(unittest.TestCase):
+    """--save-texts: a block's texts kept once and read at the next start give the same pages, and a file written by
+    other code or for another block is never used."""
+
+    def setUp(self):
+        self.db = K.build()
+        self.db.commit()
+        self.dir = Path(tempfile.mkdtemp())
+        self.file = self.dir / "R2.json"
+        self.written = V.Block(self.db, CFG, "R2", fixture=True)
+        self.written.save_texts(self.file)
+
+    def pages(self, b):
+        repo, symbol = b.scope()
+        teams = sorted(t for t, pairs in b.team_pairs.items() if (repo, symbol) in pairs and t)
+        paths = ["/", "/tickets", "/home", "/scopes", V.href("owner", symbol, repo=repo)]
+        paths += [V.href("consumer", t, repo=repo, symbol=symbol) for t in teams]
+        return [V.to_json(V.route(b, path)[0]) for path in paths]
+
+    def test_saved_texts_give_the_same_pages(self):
+        with mock.patch.object(V.Block, "_texts", side_effect=AssertionError("wrote the texts")):
+            saved = V.Block(self.db, CFG, "R2", fixture=True, texts_file=self.file)
+        self.assertTrue(saved.texts)
+        self.assertEqual(saved.texts.keys(), self.written.texts.keys())
+        self.assertEqual(self.pages(saved), self.pages(self.written))
+
+    def test_a_file_for_other_code_or_another_block_is_not_used(self):
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        data["key"] = "0" * 64
+        data["texts"] = [[*row[:4], {**row[4], "body": "stale"}] for row in data["texts"]]
+        self.file.write_text(json.dumps(data), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            b = V.Block(self.db, CFG, "R2", fixture=True, texts_file=self.file)
+        self.assertNotIn("stale", [t["body"] for t in b.texts.values()])
+        self.assertEqual(b.texts.keys(), self.written.texts.keys())
+
+    def test_no_file_writes_them(self):
+        b = V.Block(self.db, CFG, "R2", fixture=True, texts_file=self.dir / "none.json")
+        self.assertEqual(b.texts.keys(), self.written.texts.keys())
+
+    def test_the_key_follows_the_code_not_line_endings(self):
+        key = self.written.texts_key()
+        self.assertEqual(key, V.Block(self.db, CFG, "R2", fixture=True).texts_key())
+        with mock.patch.object(V, "TEXTS_FORMAT", V.TEXTS_FORMAT + 1):
+            self.assertNotEqual(key, self.written.texts_key())
+
+    def test_the_expo_blocks_texts_are_in_the_image(self):
+        views = Path(__file__).resolve().parents[2] / "Model-Deployment" / "views"
+        dockerfile = (views / "Dockerfile").read_text(encoding="utf-8")
+        ignore = (views / "Dockerfile.dockerignore").read_text(encoding="utf-8")
+        self.assertIn("COPY Data-Pipeline/views_cache/ Data-Pipeline/views_cache/", dockerfile)
+        self.assertIn("!Data-Pipeline/views_cache/", ignore)
+
+
 class Routes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

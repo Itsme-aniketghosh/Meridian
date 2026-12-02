@@ -29,6 +29,8 @@ RUN pip install --no-cache-dir tree-sitter==0.23.2 tree-sitter-python==0.23.6
 # only, the LLM is never called) and the fixture acme/shop (tests/test_kb.py builds it, decision 8)
 COPY Data-Pipeline/meridian.toml Data-Pipeline/settings.toml Data-Pipeline/schema.sql Data-Pipeline/KNOWLEDGE-BASE.md Data-Pipeline/
 COPY Data-Pipeline/llm_cache/ Data-Pipeline/llm_cache/
+# The block's texts, saved once per block (views.py --save-texts): read at start instead of written (~95 s)
+COPY Data-Pipeline/views_cache/ Data-Pipeline/views_cache/
 COPY Data-Pipeline/tests/__init__.py Data-Pipeline/tests/test_kb.py Data-Pipeline/tests/
 COPY Data-Pipeline/meridian/ Data-Pipeline/meridian/
 COPY --from=site /site/dist/ site/

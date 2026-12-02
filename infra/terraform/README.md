@@ -275,8 +275,9 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **Its own account** reads its block (`[services.views] block_object`, under `blocks/`, by name; `start.py` copies it at start), lists and reads the monitor bucket's D2 reports and views `meridian-risk` for the system panel. Nothing in the cache bucket.
 - **CORS for `/score`:** `deploy.yml` reads the website's URLs and sets `MERIDIAN_CORS_ORIGINS` on each new `meridian-risk` revision, so it reaches the live one with the next `deploy.yml` run.
 - **An uptime check and an alert** (`monitoring.tf`): `/api/home` from 3 regions every 5 minutes, the call `views.yml`'s smoke test makes. Its answer must carry the real block's data (`"data": "real"`, not the fixture), and the alert pages when 2 or more regions fail ([Alerts](#alerts-s6)). It doesn't check the `run_id`: a change of block is applied first (the read grant names one object), so a run_id check would page until `views.yml` shipped it.
-  - A new instance takes about 50 s to answer: the block's copy (~9 s for 668 MB), then the views' texts (~40 s). The checks keep one up, so a visitor rarely waits for that. A check that lands on a start can time out in its region; the alert needs 2.
-  - No 5xx or p95 alert, chart or SLO watches the website: those are the endpoint's.
+  - A new instance answers once the block is copied (~9 s for 668 MB) and the views start. The block's texts, which took ~95 s of a 100-120 s cold start (RUN-LOG §17-18), are read from `Data-Pipeline/views_cache/<run_id>.json`, saved once per block and baked into the image: locally the start went from ~25 s to ~4 s. The checks keep one up, so a visitor rarely waits for a start. A check that lands on a start can time out in its region; the alert needs 2.
+  - **A new block, or a change to the code that writes texts** (`views.py` `TEXTS_CODE`, `meridian.toml`, `llm_cache/`): run `python -m meridian.views --run-id <run_id> --db <block> --save-texts` from `Data-Pipeline/` and commit the file. Until then the service still starts, writing the texts as before (its log says which), only slower.
+  - The product dashboard ([The product dashboard](#the-product-dashboard)) charts the website's requests, 5xx, latency and cold starts; no alert watches them yet.
 
 ## Warm instances (the expo)
 
