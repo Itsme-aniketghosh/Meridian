@@ -395,8 +395,8 @@ class ProductDashboard(unittest.TestCase):
         self.assertIn('regex("alertPolicies/[^/]+$", p.name)', self.tf)
 
     def test_the_bars_come_from_deploy_toml(self):
-        for line in ("local.alerts.p95_latency_s * 1000", "local.views.timeout_s * 1000", "local.alerts.cold_start_s * 1000",
-                     "value = local.alerts.error_rate", "local.cfg.warm.instances > 0 ?"):
+        for line in ("local.alerts.p95_latency_s * 1000", "local.views.timeout_s * 1000",
+                     "local.alerts.cold_start_s * 1000", "value = local.alerts.error_rate", "local.cfg.warm.instances > 0 ?"):
             self.assertIn(line, self.tf)
         self.assertNotRegex(self.tf, r"label = [^,]+, value = \d")   # no chart line typed in
 
