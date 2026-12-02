@@ -372,6 +372,47 @@ class SloAndCostPanel(unittest.TestCase):
         self.assertNotRegex(self.tf, r"\] : p\.name\]")
 
 
+class ProductDashboard(unittest.TestCase):
+    """product.tf: one dashboard for the whole product (the website, scoring, data, Airflow), its bars from deploy.toml,
+    and every alert's incidents on it."""
+
+    def setUp(self):
+        self.tf = (TERRAFORM / "product.tf").read_text(encoding="utf-8")
+        self.monitoring = (TERRAFORM / "monitoring.tf").read_text(encoding="utf-8")
+
+    def test_it_covers_every_part_of_the_product(self):
+        for name in ("local.site_name", "local.risk_name", "local.job_name", "local.airflow.name",
+                     "google_monitoring_uptime_check_config.views", "google_monitoring_uptime_check_config.health",
+                     "google_logging_metric.refresh_runs", "google_logging_metric.drift_checks",
+                     "run.googleapis.com/container/startup_latencies", "compute.googleapis.com/instance/uptime"):
+            self.assertIn(name, self.tf)
+
+    def test_the_incident_list_has_every_alert(self):
+        policies = set(re.findall(r'resource "google_monitoring_alert_policy" "(\w+)"', self.monitoring))
+        listed = set(re.findall(r"google_monitoring_alert_policy\.(\w+)", self.tf))
+        self.assertTrue(policies)
+        self.assertEqual(policies, listed)
+        self.assertIn('regex("alertPolicies/[^/]+$", p.name)', self.tf)
+
+    def test_the_bars_come_from_deploy_toml(self):
+        for line in ("local.alerts.p95_latency_s * 1000", "local.views.timeout_s * 1000", "local.alerts.cold_start_s * 1000",
+                     "value = local.alerts.error_rate", "local.cfg.warm.instances > 0 ?"):
+            self.assertIn(line, self.tf)
+        self.assertNotRegex(self.tf, r"label = [^,]+, value = \d")   # no chart line typed in
+
+    def test_the_run_time_metric_reads_the_jobs_done_line(self):
+        job = (DEPLOY / "refresh" / "job.py").read_text(encoding="utf-8")
+        self.assertRegex(job, r'self\.event\("done", int\(\(time\.monotonic\(\) - started\) \* 1000\)')
+        self.assertIn('jsonPayload.step = \\"done\\"', self.tf)
+        self.assertIn("EXTRACT(jsonPayload.latency_ms)", self.tf)
+
+    def test_tiles_leave_out_zero_positions_and_the_guard_holds_it(self):
+        self.assertIn("{ for k, v in { xPos = t.x, yPos = t.y } : k => v if v > 0 }", self.tf)
+        guard = (TERRAFORM / "guard.tf").read_text(encoding="utf-8")
+        for r in ("google_monitoring_dashboard.product", "google_logging_metric.refresh_duration"):
+            self.assertIn(r, guard)
+
+
 class TeamGuard(unittest.TestCase):
     """guard.tf: on the team's project, a destroy, a run pointed at another project, or a replacement of CI's sign-in
     stops at the guard before anything goes."""

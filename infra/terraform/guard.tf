@@ -91,6 +91,8 @@ resource "terraform_data" "team_guard" {
     google_monitoring_slo.availability,
     google_monitoring_slo.latency,
     google_monitoring_dashboard.meridian,
+    google_logging_metric.refresh_duration,
+    google_monitoring_dashboard.product,
     google_compute_network.airflow,
     google_compute_subnetwork.airflow,
     google_compute_router.airflow,
