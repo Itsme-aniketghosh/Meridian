@@ -484,12 +484,16 @@ class Views(unittest.TestCase):
             self.assertRegex(body, rf"\n\s*{re.escape(ignored)},\n")
 
     def test_its_account_reads_only_what_the_site_needs(self):
-        # its block (under blocks/, read by name), the monitor bucket's reports and meridian-risk (the system panel)
+        # its block (deploy.toml block_object, that one object), the monitor bucket's reports and meridian-risk
+        # (the system panel)
         mine = {name: body for (kind, name), body in self.blocks.items()
                 if re.search(r'member\s*=\s*local\.sa(\.views|\["views"\])\n', body)}
         self.assertEqual(set(mine), {"views_reads_block", "views_reads_reports", "views_reads_risk"})
         self.assertTrue(self.v["block_object"].startswith("blocks/"))
-        self.assertIn("/objects/blocks/", mine["views_reads_block"])
+        # exactly that object, as applied Nov 29: never a prefix, so no other block (real names) is readable
+        self.assertIn('resource.name == \\"projects/_/buckets/${google_storage_bucket.data["block"].name}'
+                      '/objects/${local.views.block_object}\\""', mine["views_reads_block"])
+        self.assertNotIn("startsWith", mine["views_reads_block"])
         self.assertRegex(mine["views_reads_block"], r'role\s*=\s*"roles/storage\.objectViewer"\n')
         self.assertRegex(mine["views_reads_risk"], r'role\s*=\s*"roles/run\.viewer"\n')
         for body in mine.values():   # never the cache bucket (names, emails)

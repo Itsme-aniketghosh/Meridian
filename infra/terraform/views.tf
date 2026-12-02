@@ -3,7 +3,7 @@
 # MERIDIAN_BLOCK_URI), and Terraform never puts its placeholder or env back (ignore_changes).
 #
 # What it reads, as its own account and nothing else:
-# - the block, one object at start (start.py), from the block bucket's blocks/ folder only. A get, never a listing
+# - the block, one object at start (start.py): deploy.toml [services.views] block_object and nothing else. A get
 # - the monitor bucket's D2 reports, for the system panel (views/system.py lists reports/, so no object condition)
 # - meridian-risk's service and revisions, for the system panel's deploys (run.viewer, on that service only)
 
@@ -93,16 +93,17 @@ resource "google_cloud_run_v2_service_iam_member" "views_deploy_reads" {
   member   = local.sa.deploy
 }
 
-# The block: one named object under blocks/, read at start. Nothing else in the bucket
+# The block: deploy.toml [services.views] block_object, that one object, read at start. Nothing else in the bucket.
+# Matches the grant applied on Nov 29 (Rochan), so an apply from main never widens it
 resource "google_storage_bucket_iam_member" "views_reads_block" {
   bucket = google_storage_bucket.data["block"].name
   role   = "roles/storage.objectViewer"
   member = local.sa.views
 
   condition {
-    title       = "blocks only"
-    description = "start.py downloads deploy.toml [services.views] block_object, a get under blocks/"
-    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.data["block"].name}/objects/blocks/\")"
+    title       = "the website's block only"
+    description = "deploy.toml [services.views] block_object: that one object, nothing else in the bucket"
+    expression  = "resource.name == \"projects/_/buckets/${google_storage_bucket.data["block"].name}/objects/${local.views.block_object}\""
   }
 }
 
