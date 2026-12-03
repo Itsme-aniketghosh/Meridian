@@ -123,7 +123,7 @@ export function MyWork({ go, params, team, level }) {
   if (teams.loading) return html`<${Loading} what=${teams.waking ? "Starting up, one moment" : "Loading your team"} />`;
   if (teams.error) return html`<${Failed} error=${teams.error} />`;
   const L = LEVELS[level];
-  const head = html`<div class="page-h"><div><h1>My work</h1><p class="sub">${L.sub}</p></div><span class="who">${short(team)} · ${L.label}</span></div>`;
+  const head = html`<div class="page-h"><div><h1>My work</h1><p class="sub">${L.sub}</p></div><span class="who">${team ? short(team) + " · " : ""}${L.label}</span></div>`;
   if (!apis.length) return html`<div class="home">${head}<section class="card"><p class="empty-note">Your team doesn't call any API that's being retired. Nothing to do here.</p></section></div>`;
 
   if (views.error) return html`<div class="home">${head}<${Failed} error="Your team's files didn't load" /></div>`;
