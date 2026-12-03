@@ -62,6 +62,25 @@ function Heatmap({ repo, sel, setSel }) {
   </div>
   <div class="heat-legend"><span>Quiet</span><i aria-hidden="true"></i><span>Busy</span><small>Colour: share of an area's files changed in the year before ${fmt(repo.clock)}. Size: number of files.</small></div>`;
 }
+/* find an area by name, or by a file the page already knows (Start here, bug hotspots); a file opens its area */
+function AreaFind({ repo, pick }) {
+  const [q, setQ] = useState("");
+  const t = q.trim().toLowerCase();
+  const own = (p) => { const i = repo.areas.reduce((b, a, k) => (p.startsWith(a.area + "/") && (b < 0 || a.area.length > repo.areas[b].area.length) ? k : b), -1);
+    return i >= 0 || p.includes("/") ? i : repo.areas.findIndex((a) => a.area === "(root)"); };
+  const files = t ? new Map(repo.hot.map((h) => [h[0], own(h[0])])) : null;
+  if (files) repo.areas.forEach((a, i) => a.start.forEach(([p]) => files.set(p, i)));
+  const hits = t ? [...repo.areas.map((a, i) => [i, null]).filter(([i]) => repo.areas[i].area.toLowerCase().includes(t)),
+    ...[...files].filter(([p, i]) => i >= 0 && p.toLowerCase().includes(t)).map(([p, i]) => [i, p])].slice(0, 6) : [];
+  const choose = (i) => { pick(i); setQ(""); };
+  return html`<div class="area-find">
+    <input class="field" type="search" aria-label="Find an area or file" placeholder="Find an area or file" value=${q} onChange=${(e) => setQ(e.target.value)}
+      onKeyDown=${(e) => { if (e.key === "Enter" && hits.length) choose(hits[0][0]); else if (e.key === "Escape") setQ(""); }} />
+    ${t ? hits.length ? html`<div>${hits.map(([i, p]) => html`<button class="mini" key=${(p ? "f:" : "a:") + (p || repo.areas[i].area)} onClick=${() => choose(i)}>
+        <span class="mono" title=${p || repo.areas[i].area}>${p || repo.areas[i].area}</span><span>${p ? repo.areas[i].area : nn(repo.areas[i].files, "file")}</span><span></span></button>`)}</div>`
+      : html`<p class="sub" role="status">No area or file matches</p>` : null}
+  </div>`;
+}
 function StartHere({ a, go, repo }) {
   const p = heat(a), calls = Object.entries(a.calls || {});
   return html`<div class="start" key=${a.area}>
@@ -225,7 +244,7 @@ export function Home({ go, params, team }) {
   const act = (t) => (t.go ? go(...t.go) : t.area ? (pick(repo.areas.indexOf(t.area)), jump("where")) : jump(t.to));
   return html`<div class="home">
     <div class="page-h">
-      <div><h1>Overview</h1><p class="sub"><span class="mono">${repo.repo}</span> · ${nn(repo.files, "file")} in ${nn(repo.areas.length, "area")}</p></div>
+      <div><h1>Overview</h1><p class="sub">Learn this repository fast: where the work is, what breaks, and what to read first. <span class="mono">${repo.repo}</span> · ${nn(repo.files, "file")} in ${nn(repo.areas.length, "area")}</p></div>
       <div class="page-acts">${picker}<${Export} repo=${repo.repo} files=${repo.files} /></div>
     </div>
     <div class="kpis">
@@ -241,6 +260,7 @@ export function Home({ go, params, team }) {
         <span class="att-act">${t.act}<${Icon} d=${IC.arrow} size=${12} /></span></button>`)}</div></section>` : null}
     <section class="work" id="where">
       <div class="card map-card"><div class="card-h"><h2>Where the work is</h2><small>Size: files · colour: share changed in the last year · select an area</small></div>
+        <${AreaFind} repo=${repo} pick=${pick} key=${repo.repo} />
         <${Heatmap} repo=${repo} sel=${sel} setSel=${pick} /></div>
       <aside class="card"><${StartHere} a=${repo.areas[sel]} go=${go} repo=${repo.repo} /></aside>
     </section>

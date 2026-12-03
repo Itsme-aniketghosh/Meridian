@@ -3,11 +3,11 @@
    who to chase, a senior engineer the files to change and what blocks them, an intern a short list to start with.
    All from the existing views: /api/scopes, /api/owner (each team's status per API), /api/consumer, /api/home. */
 import React, { useState, useEffect, useMemo } from "react";
-import { html, get, useApi, qs, sec, recs, n, short, Icon, IC, Loading, Failed } from "./lib.js";
+import { html, get, useApi, qs, sec, recs, n, nn, short, Icon, IC, Loading, Failed } from "./lib.js";
 
 export const LEVELS = {
   lead: { label: "Tech lead", nav: ["work", "home", "retirements", "tickets"], sub: "Your team's migration: where it's stuck and who to chase" },
-  senior: { label: "Senior engineer", nav: ["work", "home", "push"], sub: "Your team's code to change, and what's in the way" },
+  senior: { label: "Senior engineer", nav: ["work", "home", "push"], sub: "What to change, sized to the time you have, and what's in the way" },
   intern: { label: "Intern", nav: ["work", "push"], sub: "A few good first changes, and where to start reading" },
   migration: { label: "Migration lead", nav: ["retirements", "home", "tickets"], sub: "" },
 };
@@ -73,6 +73,23 @@ const Kpi = ({ v, l, sub }) => html`<div class="kpi"><b>${v}</b><span>${l}</span
 const Row = ({ dot, title, detail, act, onClick }) => html`<button class="row att" onClick=${onClick}>
   <span class=${"dot " + dot} aria-hidden="true"></span><span style=${{ minWidth: 0 }}><span class="name">${title}</span>${detail ? html`<span class="sub">${detail}</span>` : null}</span>
   <span class="att-act">${act}<${Icon} d=${IC.arrow} size=${12} /></span></button>`;
+/* "how much time do you have?": calls a budget holds at about 10 minutes a call; Everything has no limit */
+const TIME = [["An hour", 6, "in an hour"], ["An afternoon", 24, "in an afternoon"], ["This week", 150, "this week"], ["Everything", Infinity]];
+/* the files that fit, in the list's order, skipping one too big for what's left; never empty, so the smallest file shows */
+function fit(list, budget, cap) {
+  if (budget === Infinity) return list.slice(0, cap);
+  let used = 0;
+  const out = list.filter((f) => used + f.calls <= budget && (used += f.calls, true));
+  return out.length || !list.length ? out : [list.reduce((m, f) => (f.calls < m.calls ? f : m))];
+}
+const Time = ({ budget, setBudget, shown }) => {
+  const t = TIME.find((x) => x[1] === budget), calls = shown.reduce((s, f) => s + f.calls, 0);
+  return html`<div class="card-h"><div class="seg" role="group" aria-label="How much time do you have?">${TIME.map(([l, b]) =>
+    html`<button key=${l} aria-pressed=${budget === b} onClick=${() => setBudget(b)}>${l}</button>`)}</div>
+    <small>${budget === Infinity || !shown.length ?"How much time do you have? At about 10 minutes a call"
+      : calls > budget ? `The smallest file, ${nn(calls, "call")}, takes more than ${t[0].toLowerCase()} at about 10 minutes a call`
+      : `${nn(shown.length, "file")} · ${nn(calls, "call")} fit ${t[2]}, at about 10 minutes a call`}</small></div>`;
+};
 const DOT = { STALLED: "held", blocked: "wait", moving: "ok", done: "done" };
 const WORD = { STALLED: "stalled", blocked: "blocked", moving: "moving", done: "done" };
 
@@ -81,6 +98,7 @@ export function MyWork({ go, params, team, level }) {
   const apis = teams.data && team ? teams.data[team] || [] : [];
   /* the consumer view per API: files, what blocks the team, who waits on it */
   const [views, setViews] = useState({});
+  const [budget, setBudget] = useState(Infinity);
   useEffect(() => {
     let live = true;
     few(apis, (a) => get(`/api/consumer/${encodeURIComponent(team)}` + qs({ symbol: a.symbol, repo: a.repo })))
@@ -134,6 +152,7 @@ export function MyWork({ go, params, team, level }) {
       <div class="list"><${Row} dot="" title="Fix vague tickets and draft the missing ones" detail="Rewrites and drafts from what Meridian knows about your code" act="Ticket tools" onClick=${() => go("tickets", { symbol: apis[0].symbol, repo: apis[0].repo })} /></div></section>
   </div>`;
 
+  const most = fit(files.sort((a, b) => b.calls - a.calls), budget, 10);
   if (level === "senior") return html`<div class="home">${head}
     <div class="kpis">
       <${Kpi} v=${n(total)} l="call sites to change" />
@@ -142,19 +161,21 @@ export function MyWork({ go, params, team, level }) {
       <${Kpi} v=${ready ? n(blockedBy.length) : "…"} l="blocked by another team" />
     </div>
     <section class="card attention"><div class="card-h"><h2>Files to change</h2><small>Most call sites first · files with past bug fixes need a careful review</small></div>
-      <div class="list">${files.sort((a, b) => b.calls - a.calls).slice(0, 10).map((f, k) => html`<${Row} key=${k}
+      <${Time} budget=${budget} setBudget=${setBudget} shown=${most} />
+      <div class="list">${most.map((f, k) => html`<${Row} key=${k}
         dot=${f.bug ? "wait" : ""} title=${html`<code>${f.path}</code>`}
         detail=${`${n(f.calls)} ${f.calls === 1 ? "call" : "calls"}${f.uses.length > 1 ? ` (${f.what})` : ` to ${f.api.symbol}`}${f.bug ? ` · ${n(f.bug)} bug fixes this year, review closely` : ""}`}
         act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
-      ${files.length > 10 ? html`<button class="btn ghost more" onClick=${() => openTeam(apis[0])}>All ${n(files.length)} files</button>` : null}</section>
+      ${files.length > most.length ? html`<button class="btn ghost more" onClick=${() => openTeam(apis[0])}>All ${n(files.length)} files</button>` : null}</section>
     ${blockedBy.length ? html`<section class="card attention"><div class="card-h"><h2>Blocked by another team</h2><small>Wait for these, or ask the team</small></div>
       <div class="list">${blockedBy.map((b, k) => html`<${Row} key=${k} dot="wait" title=${html`<code>${b["call site"]}</code>`} detail=${html`waits on ${b["blocker's team"]}'s <code>${b["blocker's path"]}</code>`} act="Open" onClick=${() => openTeam(b.api)} />`)}</div></section>` : null}
   </div>`;
 
   /* intern: the easiest files first (fewest calls, no bug history), and the files the team changes most, to read */
-  const easy = files.filter((f) => !f.bug).sort((a, b) => a.calls - b.calls).slice(0, 5);
+  const easy = fit(files.filter((f) => !f.bug).sort((a, b) => a.calls - b.calls), budget, 5);
   return html`<div class="home">${head}
     <section class="card attention"><div class="card-h"><h2>Good first changes</h2><small>Small files with no bug history · ask your lead before you start</small></div>
+      <${Time} budget=${budget} setBudget=${setBudget} shown=${easy} />
       <div class="list">${easy.map((f, k) => html`<${Row} key=${k} dot="" title=${html`<code>${f.path}</code>`} detail=${`${n(f.calls)} ${f.calls === 1 ? "call" : "calls"} to replace`} act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
       ${ready && !easy.length ? html`<p class="empty-note">Every file here has bug history. Pair with someone on your team for your first change.</p>` : null}</section>
     <${StartHere} repo=${apis[0].repo} files=${files} go=${go} />
