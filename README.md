@@ -17,6 +17,12 @@ Phase 2, the defect-risk model and the multi-agent product, is in [Model-Pipelin
 - Architecture page: [Model-Pipeline/report/architecture.html](Model-Pipeline/report/architecture.html) (open in a browser): the agents, tools, LLM tests and self-improving loops.
 - Open gaps and what happens to them: [Model-Pipeline/GAPS.md](Model-Pipeline/GAPS.md).
 
+Phase 3, the deployment and the website, is in [Model-Deployment/](Model-Deployment/PLAN.md):
+- Report: [Model-Deployment/report/REPORT.md](Model-Deployment/report/REPORT.md).
+- Stand it up on your own Google Cloud project with one script: [Model-Deployment/DEPLOY.md](Model-Deployment/DEPLOY.md).
+- The ML Expo demo (Dec 8): [Model-Deployment/EXPO.md](Model-Deployment/EXPO.md).
+- The website is [Data-Pipeline/site/](Data-Pipeline/site/) (React and Vite), served by `meridian-views` on Cloud Run. To run it locally on the example data, start the API from `Data-Pipeline/` with `python -m meridian.views --fixture --serve 8765`, then run `npx vite` in `Data-Pipeline/site/` and open http://localhost:5173.
+
 How to run the tests: [TESTING.md](TESTING.md).
 
 | Doc | What's in it |
