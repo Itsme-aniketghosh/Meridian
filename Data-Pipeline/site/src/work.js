@@ -55,6 +55,19 @@ export function useTeams() {
 /* busiest first: the team list a picker shows */
 export const teamOrder = (teams) => Object.keys(teams).sort((a, b) => left(teams[b]) - left(teams[a]) || a.localeCompare(b));
 const left = (apis) => apis.reduce((t, a) => t + (a.left || 0), 0);
+/* the picker's groups, busiest first: a team named after its own repository is a whole project ("Projects"); the rest
+   are areas inside a repository, and a dotted name is a sub-team (contrib.admin) grouped under its parent
+   ("django › contrib", shown as "admin"). [[label, [[team, shown]]]] */
+export function teamGroups(teams) {
+  const groups = new Map();
+  for (const t of teamOrder(teams)) {
+    const repo = teams[t][0].repo, dot = t.indexOf(".");
+    const [label, shown] = t === repo ? ["Projects", short(t)] : dot > 0 ? [`${short(repo)} › ${t.slice(0, dot)}`, t.slice(dot + 1)] : [short(repo), t];
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push([t, shown]);
+  }
+  return [...groups];
+}
 
 const Kpi = ({ v, l, sub }) => html`<div class="kpi"><b>${v}</b><span>${l}</span>${sub ? html`<small>${sub}</small>` : null}</div>`;
 const Row = ({ dot, title, detail, act, onClick }) => html`<button class="row att" onClick=${onClick}>

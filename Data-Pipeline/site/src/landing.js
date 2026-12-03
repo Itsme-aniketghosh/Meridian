@@ -4,13 +4,13 @@
    of how Meridian works. Same ground, tokens and theme rules as the app (style.css) */
 import { useState } from "react";
 import "./landing.css";
-import { html, short, Logo, Icon, IC, ThemeSwitch } from "./lib.js";
-import { LEVELS, useTeams, teamOrder } from "./work.js";
+import { html, Logo, Icon, IC, ThemeSwitch } from "./lib.js";
+import { LEVELS, useTeams, teamOrder, teamGroups } from "./work.js";
 import { Isometric } from "./iso.js";
 
 export function Welcome({ pick, onOpen, onCancel }) {
   const teams = useTeams();
-  const order = teams.data ? teamOrder(teams.data) : [];
+  const order = teams.data ? teamOrder(teams.data) : [], groups = teams.data ? teamGroups(teams.data) : [];
   const [level, setLevel] = useState(pick ? pick.level : "lead");
   const [team, setTeam] = useState(pick ? pick.team : "");
   const needsTeam = level !== "migration";
@@ -29,7 +29,7 @@ export function Welcome({ pick, onOpen, onCancel }) {
           ${needsTeam ? html`<label class="lp-field"><span>Your team</span>
             <select value=${chosen} disabled=${!order.length} onChange=${(e) => setTeam(e.target.value)}>
               <option value="">${order.length ? "Choose a team" : teams.error ? "Couldn't load the teams: reload the page" : teams.waking ? "Starting up, one moment…" : "Loading teams…"}</option>
-              ${order.map((t) => html`<option key=${t} value=${t}>${short(t)}</option>`)}</select></label>` : null}
+              ${groups.map(([g, ts]) => html`<optgroup key=${g} label=${g}>${ts.map(([t, shown]) => html`<option key=${t} value=${t}>${shown}</option>`)}</optgroup>`)}</select></label>` : null}
           <div class="lp-acts"><button class="btn lp-go" type="submit" disabled=${!ok}>Open my view<${Icon} d=${IC.arrow} size=${14} /></button>
             ${pick ? html`<button class="btn ghost lp-go" type="button" onClick=${onCancel}>Cancel</button>` : null}</div>
         </form>
