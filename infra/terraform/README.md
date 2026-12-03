@@ -225,48 +225,55 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 
   On the team's project that's `#meridian-alerts`, display name `Meridian Slack`, connected Nov 24. The console's **Add new** opens Slack in a pop-up, so a browser that blocks pop-ups shows "Unable to open the Slack app".
 
-## Dashboard, SLOs and cost (S6)
+## The dashboard
 
-`dashboard.tf` makes one dashboard (`terraform output dashboard_url`). Its top row is the **SLO and cost panel** the expo asks for (PLAN §6 and §16), over the last 7 days:
+**One dashboard for the whole product** (`product.tf`, `terraform output dashboard_url`). The top rows show what you need in ten seconds. The detail sits in three groups below them, collapsed until you open one.
+
+**Top row: green means fine.**
 
 | Tile | What it shows |
 |---|---|
+| Website up | `/api/home` uptime check: share of regions passing |
+| Scoring up | `/health` uptime check: share of regions passing |
+| Data fresh | Good refresh runs in the last 26 h. 0 means a night was missed |
+| Drift | The highest PSI on a top feature (`[drift] top_features`) at the last check. Red at `[drift] psi` (0.25), the retrain bar |
 | Error budget left | SLO `availability`: 99% of requests aren't 5xx. 100% means untouched; below 0% means the SLO is missed |
-| Latency budget left | SLO `latency`: 95% of requests within 2 s |
 | Cost per 1,000 scores | Cloud Run's list price for the service's instance time and requests, over the scores it answered |
-| Scores answered | from the service's D5 lines |
 
+**Below it, why:**
+- **Drift:** the PSI of each top feature at each nightly check, with the retrain line. It shows how close each feature is getting to the bar, not only the verdict.
+- **Nightly refresh runs** by outcome: ok, nothing new, failed.
+- **5xx share and p95 latency**, website and scoring on the same chart, against the alerts' bars.
+- **Incidents from all 6 alerts.**
+
+**The three collapsed groups:**
+- **Website detail:** requests by class, latency, cold starts against the uptime check's timeout, instances against `max_instances` (plus the expo's `[warm]` line while it's on), and uptime by region.
+- **Scoring detail:** both SLO budgets and the cost over time, requests, latency, cold starts against PLAN §6's 15 s, instances, scores per hour by model version (a canary shows two), and uptime by region.
+- **Data and model detail:** refresh run time (p50 and p99 per day), drift verdicts per day, the Airflow VM's uptime, and billable seconds for the website, scoring and the job.
+
+**The SLOs and the cost** (`dashboard.tf`):
 - **The bars are the plan's.** The error budget is the 5xx alert's 1% (`[slo] availability_goal`, which a test keeps at 1 − `[service_alerts] error_rate`). The latency budget is the p95 bar. The window is `[slo] window_days`.
-- **Below the panel:**
-  - the budgets and the cost over time;
-  - requests by response class, and the 5xx share against the alert's 1%;
-  - latency p50 and p95 against 2 s, and cold starts against PLAN §6's 15 s;
-  - instances against the max of 2, scores per hour by model version (a canary shows two), and `/health` by region;
-  - refresh-job runs by outcome, drift checks by verdict, and billable seconds of the service and the job;
-  - the incidents from the endpoint's and the job's 5 alerts (the website's alert pages the same channels, but this dashboard is the endpoint's).
+- **Both SLOs count every request,** the uptime check's `/health` included, as the alerts do.
 - **Cost per 1,000 scores** is `1000 × (billable instance seconds × (CPU × vCPU price + GiB × memory price) + requests × request price) ÷ scores`.
   - The prices are `deploy.toml` `[cost]`: us-east1, request-based billing, from Google's pricing page on Nov 24.
   - It's before the free tier, which makes the real bill $0, so it shows what the scores would cost at scale.
   - It counts the uptime check's requests, which cost money but aren't scores.
   - It shows no data until the service answers scores: the placeholder image writes no D5 lines.
-- **4 log-based metrics** read the D5 lines:
-  - `meridian_scores`: answered scores, by model version;
-  - `meridian_score_latency`: the service's own time per score;
-  - `meridian_refresh_runs`: the job's runs, by outcome (ok, nothing new, failed);
-  - `meridian_drift_checks`: S5's drift verdicts, by retrain.
-- **Both SLOs count every request,** the uptime check's `/health` included, as the alerts do.
-- **Cost: $0.** Google doesn't bill dashboards or SLOs. The log-based metrics are custom metrics of a few MiB a month, within the 150 MiB each billing account gets free.
 
-## The product dashboard
+**6 log-based metrics** read the D5 lines:
+- `meridian_scores`: answered scores, by model version.
+- `meridian_score_latency`: the service's own time per score.
+- `meridian_refresh_runs`: the job's runs, by outcome.
+- `meridian_refresh_duration`: each run's time, from the job's `done` line.
+- `meridian_drift_checks`: S5's drift verdicts, by retrain.
+- `meridian_drift_psi`: each feature's PSI at each check, from the job's `drift_psi` lines (one per feature).
+  - The metric buckets PSI in steps of 0.01 from 0 to 1, so the dashboard's PSI is within 0.01 of the job's.
 
-`product.tf` makes a second dashboard, the one to open first (`terraform output product_dashboard_url`): is Meridian working right now?
+Every line on the dashboard is a `deploy.toml` number.
 
-- **Top row, green means working:** the website's `/api/home` and the endpoint's `/health` uptime checks passing, good refresh runs in the last 26 h (0 means a night was missed), and scores answered.
-- **Website** (`meridian-views`): requests by class, 5xx share, p50 and p95 latency, cold starts against the uptime check's timeout (`[services.views] timeout_s`), instances against `max_instances` and, while it's on, the expo's `[warm]` line, and the uptime check by region.
-- **Scoring** (`meridian-risk`): the same, plus scores per hour by model version.
-- **Data and model:** refresh runs by outcome, run time (p50 and p99 per day, from a new log-based metric `meridian_refresh_duration` on the job's `done` line), drift verdicts, the Airflow VM's uptime, and billable seconds for the website, the endpoint and the job.
-- **Incidents from all 6 alerts**, the website's included.
-- Every line on it is a `deploy.toml` number. **Cost: $0**, as for S6's dashboard.
+**Cost: $0.** Google doesn't bill dashboards or SLOs. The log-based metrics are custom metrics of a few MiB a month, within the 150 MiB each billing account gets free.
+
+**Applying it.** It deletes S6's old second dashboard (`google_monitoring_dashboard.meridian`); everything it showed is on this one. The SLOs and metrics stay.
 
 ## The website (`meridian-views`)
 
@@ -277,7 +284,7 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 - **An uptime check and an alert** (`monitoring.tf`): `/api/home` from 3 regions every 5 minutes, the call `views.yml`'s smoke test makes. Its answer must carry the real block's data (`"data": "real"`, not the fixture), and the alert pages when 2 or more regions fail ([Alerts](#alerts-s6)). It doesn't check the `run_id`: a change of block is applied first (the read grant names one object), so a run_id check would page until `views.yml` shipped it.
   - A new instance answers once the block is copied (~9 s for 668 MB) and the views start. The block's texts, which took ~95 s of a 100-120 s cold start (RUN-LOG §17-18), are read from `Data-Pipeline/views_cache/<run_id>.json`, saved once per block and baked into the image: locally the start went from ~25 s to ~4 s. The checks keep one up, so a visitor rarely waits for a start. A check that lands on a start can time out in its region; the alert needs 2.
   - **A new block, or a change to the code that writes texts** (`views.py` `TEXTS_CODE`, `meridian.toml`, `llm_cache/`): run `python -m meridian.views --run-id <run_id> --db <block> --save-texts` from `Data-Pipeline/` and commit the file. Until then the service still starts, writing the texts as before (its log says which), only slower.
-  - The product dashboard ([The product dashboard](#the-product-dashboard)) charts the website's requests, 5xx, latency and cold starts; no alert watches them yet.
+  - The dashboard ([The dashboard](#the-dashboard)) charts the website's requests, 5xx, latency and cold starts; no alert watches them yet.
 
 ## Warm instances (the expo)
 
@@ -355,6 +362,6 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 
 `terraform output` gives:
 - `risk_url`, for PLAN §9's `curl`;
-- `dashboard_url`, S6's dashboard;
+- `dashboard_url`, the one product dashboard;
 - `workload_identity_provider`, `service_accounts` and `project_number`, which should match `deploy.toml`;
 - `images_repo`, `buckets` and `refresh_job`.

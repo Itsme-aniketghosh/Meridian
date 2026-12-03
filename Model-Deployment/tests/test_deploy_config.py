@@ -317,7 +317,7 @@ class ServiceAlerts(unittest.TestCase):
 
 class SloAndCostPanel(unittest.TestCase):
     """S6, part 2 (dashboard.tf): the SLOs are the plan's bars, the cost panel reads deploy.toml's list prices, and the
-    log-based metrics match the D5 lines the service and the job write."""
+    log-based metrics match the D5 lines the service and the job write. product.tf's one dashboard charts them."""
 
     def setUp(self):
         self.cfg = deploy_config.load(use_env=False)
@@ -339,11 +339,8 @@ class SloAndCostPanel(unittest.TestCase):
         self.assertTrue(all(0 < v < 1 for v in cost.values()))
         for key in cost:
             self.assertIn(f"local.cost.{key}", self.tf)
-        # the service's size comes from [services.risk], and each chart's line from [service_alerts]
+        # the service's size comes from [services.risk]; the charts' lines are ProductDashboard's
         self.assertIn("tonumber(local.risk.cpu) * local.cost.vcpu_second_usd", self.tf)
-        for line in ("local.alerts.error_rate, targetAxis", "local.alerts.p95_latency_s * 1000, targetAxis",
-                     "local.alerts.cold_start_s * 1000, targetAxis", "local.risk.max_instances, targetAxis"):
-            self.assertIn(f"value = {line}", self.tf)
 
     def test_the_log_metrics_match_the_d5_lines(self):
         app = (DEPLOY / "serve" / "app.py").read_text()
@@ -355,37 +352,54 @@ class SloAndCostPanel(unittest.TestCase):
         self.assertRegex(job, r'self\.event\("done", [^\n]*outcome=')
         self.assertRegex(job, r'severity="ERROR", outcome="failed"')
         self.assertRegex(job, r'self\.event\(\s*"drift"[^)]*event="drift"[^)]*retrain=')
+        self.assertRegex(job, r'self\.event\("drift", 0, event="drift_psi"[^)]*feature=feature, psi=psi\)')
         for match in ('jsonPayload.event = \\"score\\" AND jsonPayload.status = 200',
                       'jsonPayload.step = \\"done\\" OR jsonPayload.outcome = \\"failed\\"',
-                      'jsonPayload.event = \\"drift\\"', "EXTRACT(jsonPayload.model_version)",
+                      'jsonPayload.event = \\"drift\\"', 'jsonPayload.event = \\"drift_psi\\"',
+                      "EXTRACT(jsonPayload.psi)", "EXTRACT(jsonPayload.feature)", "EXTRACT(jsonPayload.model_version)",
                       "EXTRACT(jsonPayload.outcome)", "EXTRACT(jsonPayload.retrain)",
                       "EXTRACT(jsonPayload.latency_ms)"):
             self.assertIn(match, self.tf)
 
-    def test_tiles_leave_out_zero_positions(self):
-        # Google drops zero values, so a tile with xPos = 0 in the JSON would show as a change on every plan
-        self.assertIn("{ for k, v in { xPos = t.x, yPos = t.y } : k => v if v > 0 }", self.tf)
-
-    def test_the_incident_list_names_policies_the_way_google_wants(self):
-        # Google refused the full name (projects/<p>/alertPolicies/<id>) on Nov 24: the widget takes alertPolicies/<id>
-        self.assertIn('regex("alertPolicies/[^/]+$", p.name)', self.tf)
-        self.assertNotRegex(self.tf, r"\] : p\.name\]")
+    def test_there_is_one_dashboard(self):
+        dashboards = [f.name for f in TERRAFORM.glob("*.tf")
+                      if 'resource "google_monitoring_dashboard"' in f.read_text(encoding="utf-8")]
+        self.assertEqual(dashboards, ["product.tf"])
 
 
 class ProductDashboard(unittest.TestCase):
-    """product.tf: one dashboard for the whole product (the website, scoring, data, Airflow), its bars from deploy.toml,
-    and every alert's incidents on it."""
+    """product.tf: the one dashboard for the whole product (the website, scoring, data, drift, Airflow, the SLOs and
+    cost), its bars from deploy.toml, every alert's incidents on it, and the detail in collapsed groups."""
 
     def setUp(self):
         self.tf = (TERRAFORM / "product.tf").read_text(encoding="utf-8")
         self.monitoring = (TERRAFORM / "monitoring.tf").read_text(encoding="utf-8")
 
     def test_it_covers_every_part_of_the_product(self):
-        for name in ("local.site_name", "local.risk_name", "local.job_name", "local.airflow.name",
+        for name in ("local.site_name", "local.risk_name", "local.job_filter", "local.airflow.name",
                      "google_monitoring_uptime_check_config.views", "google_monitoring_uptime_check_config.health",
                      "google_logging_metric.refresh_runs", "google_logging_metric.drift_checks",
-                     "run.googleapis.com/container/startup_latencies", "compute.googleapis.com/instance/uptime"):
+                     "run.googleapis.com/container/startup_latencies", "compute.googleapis.com/instance/uptime",
+                     "google_logging_metric.drift_psi", "local.budget.error", "local.cost_per_1000"):
             self.assertIn(name, self.tf)
+
+    def test_the_top_rows_fit_on_a_screen_and_the_rest_is_collapsed(self):
+        tiles = [tuple(int(v) for v in t) for t in
+                 re.findall(r"\{ x = (\d+), y = (\d+), w = (\d+), h = (\d+), widget = ", self.tf)]
+        groups = [(y, y + h) for x, y, w, h in tiles
+                  if re.search(rf"\{{ x = {x}, y = {y}, w = {w}, h = {h}, widget = local\.group\.", self.tf)]
+        self.assertEqual(len(groups), 3)
+        self.assertIn("collapsibleGroup = { collapsed = true }", self.tf)
+        top = [t for t in tiles if t[1] < groups[0][0]]
+        self.assertLessEqual(len(top), 12)               # the page you see without opening anything
+        for x, y, w, h in tiles:
+            self.assertLessEqual(x + w, 48)
+            if y >= groups[0][0]:                        # every detail tile sits inside one group
+                self.assertTrue(any(a <= y and y + h <= b for a, b in groups), (x, y, w, h))
+
+    def test_drift_is_on_top_with_deploy_tomls_bar(self):
+        self.assertIn("local.drift.top_features", self.tf)
+        self.assertIn("value = local.drift.psi", self.tf)
 
     def test_the_incident_list_has_every_alert(self):
         policies = set(re.findall(r'resource "google_monitoring_alert_policy" "(\w+)"', self.monitoring))

@@ -20,7 +20,7 @@ Without `--block`, everything works except the Data pipeline tab, which says how
 
 Meridian is a website (`meridian-views`), a scoring service (`meridian-risk`), a data pipeline that builds the block the website reads, a nightly refresh with drift checks, and GitHub Actions that test, train, check Terraform and deploy. When something breaks, the first question is always *is it up, and if not, where and what?* Answering it used to mean five places. This answers it on one page.
 
-It doesn't replace Cloud Monitoring. The two Cloud Monitoring dashboards (S6's SLOs and cost in `dashboard.tf`, the product dashboard in `product.tf`) keep history and their alert policies page Slack. This console has no history beyond the open page and sends no alerts. Use Slack and Cloud Monitoring to be told, and this to see where.
+It doesn't replace Cloud Monitoring. Cloud Monitoring's product dashboard (`product.tf`) keeps history and their alert policies page Slack. This console has no history beyond the open page and sends no alerts. Use Slack and Cloud Monitoring to be told, and this to see where.
 
 ## How to read it
 

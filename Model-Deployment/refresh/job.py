@@ -38,9 +38,10 @@ One run, daily (Cloud Scheduler, deploy.toml [schedule]):
             (repository_dispatch "champion-updated") when [retrain] dispatch is on. notify() sends S7's Slack
             messages: drift found (unless [retrain] slack_drift is off) and retrain triggered, with D2's why.
 
-Every step writes one D5 log line (event "refresh", or "drift"), JSON on stdout, which Cloud Logging parses. The
-parts' own logs go to stderr. No line carries an email, a name or a person id: only counts, ids and timings.
-A failed step alerts (meridian.alert: Slack when MERIDIAN_SLACK_WEBHOOK is set) and the job exits 1.
+Every step writes one D5 log line (event "refresh", or "drift", and one "drift_psi" per feature), JSON on stdout,
+which Cloud Logging parses. The parts' own logs go to stderr. No line carries an email, a name or a person id: only
+counts, ids and timings. A failed step alerts (meridian.alert: Slack when MERIDIAN_SLACK_WEBHOOK is set) and the job
+exits 1.
 """
 import argparse
 import hashlib
@@ -553,6 +554,8 @@ class Job:
             report, path = self.drift(run_id, table)
             self.event("drift", 0, event="drift", run_id=run_id, retrain=report["retrain"],
                        n_new=report["n_new"], why=report["drift"]["why"])
+            for feature, psi in sorted(report["drift"]["psi"].items()):   # the dashboard's PSI chart, one line each
+                self.event("drift", 0, event="drift_psi", run_id=run_id, feature=feature, psi=psi)
             step = "push"
             self.timed("push", lambda: self.push(run_id, path), run_id=run_id)
             step = "fallback"
