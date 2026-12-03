@@ -1,12 +1,7 @@
 # What the other steps need: the endpoint's URL (PLAN §9's curl), and the names deploy.yml signs in and pushes with.
 
 output "dashboard_url" {
-  description = "S6's dashboard: the SLO and cost panel, the service, the refresh job"
-  value       = "https://console.cloud.google.com/monitoring/dashboards/builder/${element(split("/", google_monitoring_dashboard.meridian.id), 3)}?project=${local.project}"
-}
-
-output "product_dashboard_url" {
-  description = "The whole product on one dashboard (product.tf): the website, scoring, data, Airflow and every alert"
+  description = "The one product dashboard (product.tf): website, scoring, data, drift, Airflow, SLOs, cost, every alert"
   value       = "https://console.cloud.google.com/monitoring/dashboards/builder/${element(split("/", google_monitoring_dashboard.product.id), 3)}?project=${local.project}"
 }
 

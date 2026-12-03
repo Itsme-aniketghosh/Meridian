@@ -1,15 +1,18 @@
-# The whole product on one dashboard: is Meridian working right now, for its visitors and for the team? The website
-# (meridian-views), the scoring endpoint (meridian-risk), the data (the nightly refresh and its drift check), the hosted
-# Airflow VM, cost, and every alert's incidents. dashboard.tf's S6 dashboard stays the endpoint's SLO and cost panel;
-# this one is the page to open first. Every line is a deploy.toml number; none is typed here.
-# Cost: $0. Google doesn't bill dashboards. The one new log-based metric is a few KiB a month, within the free 150 MiB.
+# The one dashboard for the whole product (`terraform output dashboard_url`): the website (meridian-views), scoring
+# (meridian-risk), the data (the nightly refresh), the model (drift), the Airflow VM, the SLOs, cost, and every alert.
+# What you need in 10 seconds is on top; the detail is in three groups below, collapsed until you open one.
+# Every line is a deploy.toml number; none is typed here.
+# Cost: $0. Google doesn't bill dashboards. The log-based metrics are a few KiB a month, within the free 150 MiB.
 
 locals {
   site_revisions = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"${local.site_name}\""
   site_requests  = "${local.site_revisions} AND metric.type = \"run.googleapis.com/request_count\""
   site_latencies = "${local.site_revisions} AND metric.type = \"run.googleapis.com/request_latencies\""
+  both_services  = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = one_of(\"${local.site_name}\", \"${local.risk_name}\")"
   refresh_ok     = "logging_googleapis_com:user_${google_logging_metric.refresh_runs.name}{monitored_resource=\"cloud_run_job\",outcome=~\"ok|nothing new\"}"
   fresh_hours    = 26 # the refresh runs daily at 03:00 UTC: one missed night and this reads 0
+  drift          = local.cfg.drift
+  top_psi        = "resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.drift_psi.name}\" AND metric.labels.feature = one_of(${join(", ", [for f in local.drift.top_features : "\"${f}\""])})"
 
   uptime_by_check = { for k, id in {
     website = google_monitoring_uptime_check_config.views.uptime_check_id
@@ -18,6 +21,7 @@ locals {
     filter      = "resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"${id}\""
     aggregation = { alignmentPeriod = "${local.alerts.uptime_period_s}s", perSeriesAligner = "ALIGN_FRACTION_TRUE", crossSeriesReducer = "REDUCE_MEAN" }
   } }
+  up_card = { thresholds = [{ value = 0.99, color = "YELLOW", direction = "BELOW" }, { value = 0.5, color = "RED", direction = "BELOW" }] }
 
   # p50 and p95 of a Cloud Run distribution metric, one line each, with deploy.toml's bar as a threshold
   pct_chart = { for k, v in {
@@ -37,111 +41,142 @@ locals {
     yAxis      = { scale = "LINEAR" }
   } }
 
-  # requests per second by response class, and the 5xx share in the alerts' window, for one service
-  per_service = { for k, f in { site = local.site_requests, score = local.requests } : k => {
-    rate = {
+  # Instances against max_instances and, while it's on, the expo's [warm] line (a 0 is dropped by Google's API: a diff
+  # on every plan)
+  max_lines = { for k, max in { site = local.views.max_instances, score = local.risk.max_instances } : k => concat(
+    [{ label = "max", value = max, targetAxis = "Y1" }],
+    local.cfg.warm.instances > 0 ? [{ label = "expo: [warm] instances", value = local.cfg.warm.instances, targetAxis = "Y1" }] : [],
+  ) }
+
+  # One chart, one series per group: [filter, alignment, aligner, reducer, group by, plot type, lines]
+  chart = { for k, v in {
+    site_rate     = [local.site_requests, "60s", "ALIGN_RATE", "REDUCE_SUM", ["metric.label.response_code_class"], "STACKED_AREA", []]
+    score_rate    = [local.requests, "60s", "ALIGN_RATE", "REDUCE_SUM", ["metric.label.response_code_class"], "STACKED_AREA", []]
+    site_inst     = ["${local.site_revisions} AND metric.type = \"run.googleapis.com/container/instance_count\"", "60s", "ALIGN_MAX", "REDUCE_SUM", ["metric.label.state"], "STACKED_AREA", local.max_lines.site]
+    score_inst    = ["${local.revisions} AND metric.type = \"run.googleapis.com/container/instance_count\"", "60s", "ALIGN_MAX", "REDUCE_SUM", ["metric.label.state"], "STACKED_AREA", local.max_lines.score]
+    site_regions  = [local.uptime_by_check.website.filter, "${local.alerts.uptime_period_s}s", "ALIGN_FRACTION_TRUE", "REDUCE_MEAN", ["metric.label.checker_location"], "LINE", []]
+    score_regions = [local.uptime_by_check.scoring.filter, "${local.alerts.uptime_period_s}s", "ALIGN_FRACTION_TRUE", "REDUCE_MEAN", ["metric.label.checker_location"], "LINE", []]
+    versions      = ["resource.type = \"cloud_run_revision\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.scores.name}\"", "3600s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.model_version"], "STACKED_BAR", []]
+    runs          = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.refresh_runs.name}\"", "86400s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.outcome"], "STACKED_BAR", []]
+    verdicts      = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.drift_checks.name}\"", "86400s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.retrain"], "STACKED_BAR", []]
+    psi           = [local.top_psi, "86400s", "ALIGN_PERCENTILE_99", "REDUCE_MAX", ["metric.label.feature"], "LINE", [{ label = "retrain at PSI ${local.drift.psi}", value = local.drift.psi, targetAxis = "Y1" }]]
+    p95_both      = ["${local.both_services} AND metric.type = \"run.googleapis.com/request_latencies\"", "60s", "ALIGN_DELTA", "REDUCE_PERCENTILE_95", ["resource.label.service_name"], "LINE", [{ label = "alert: p95 ${local.bars.latency}", value = local.alerts.p95_latency_s * 1000, targetAxis = "Y1" }]]
+    airflow       = ["resource.type = \"gce_instance\" AND metric.type = \"compute.googleapis.com/instance/uptime\" AND metric.labels.instance_name = \"${local.airflow.name}\"", "60s", "ALIGN_RATE", "REDUCE_SUM", [], "LINE", []]
+    } : k => merge({
       chartOptions = { mode = "COLOR" }
-      dataSets     = [{ plotType = "STACKED_AREA", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = { filter = f, aggregation = { alignmentPeriod = "60s", perSeriesAligner = "ALIGN_RATE", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["metric.label.response_code_class"] } } } }]
+      dataSets     = [{ plotType = v[5], targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = { filter = v[0], aggregation = merge({ alignmentPeriod = v[1], perSeriesAligner = v[2], crossSeriesReducer = v[3] }, length(v[4]) > 0 ? { groupByFields = v[4] } : {}) } } }]
       yAxis        = { scale = "LINEAR" }
-    }
-    errors = {
-      chartOptions = { mode = "COLOR" }
-      dataSets = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilterRatio = {
-        numerator   = { filter = "${f} AND metric.labels.response_code_class = \"5xx\"", aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
-        denominator = { filter = f, aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
-      } } }]
-      thresholds = [{ label = "${local.bars.error}", value = local.alerts.error_rate, targetAxis = "Y1" }]
-      yAxis      = { scale = "LINEAR" }
-    }
-  } }
+    }, length(v[6]) > 0 ? { thresholds = v[6] } : {})
+  }
 
-  # a 0 is dropped by Google's API (a diff on every plan), so the [warm] line shows only while the expo's is on
-  instances = { for k, v in { site = [local.site_revisions, local.views.max_instances], score = [local.revisions, local.risk.max_instances] } : k => {
+  # The 5xx share in the alerts' window, both services on one chart
+  errors_both = {
     chartOptions = { mode = "COLOR" }
-    dataSets     = [{ plotType = "STACKED_AREA", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = { filter = "${v[0]} AND metric.type = \"run.googleapis.com/container/instance_count\"", aggregation = { alignmentPeriod = "60s", perSeriesAligner = "ALIGN_MAX", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["metric.label.state"] } } } }]
-    thresholds   = concat([{ label = "max", value = v[1], targetAxis = "Y1" }], local.cfg.warm.instances > 0 ? [{ label = "expo: [warm] instances", value = local.cfg.warm.instances, targetAxis = "Y1" }] : [])
-    yAxis        = { scale = "LINEAR" }
-  } }
+    dataSets = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilterRatio = {
+      numerator   = { filter = "${local.both_services} AND metric.type = \"run.googleapis.com/request_count\" AND metric.labels.response_code_class = \"5xx\"", aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
+      denominator = { filter = "${local.both_services} AND metric.type = \"run.googleapis.com/request_count\"", aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
+    } } }]
+    thresholds = [{ label = "alert: ${local.bars.error}", value = local.alerts.error_rate, targetAxis = "Y1" }]
+    yAxis      = { scale = "LINEAR" }
+  }
 
-  daily_bars = { for k, v in {
-    runs  = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.refresh_runs.name}\"", ["metric.label.outcome"]]
-    drift = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.drift_checks.name}\"", ["metric.label.retrain"]]
-    } : k => {
-    chartOptions = { mode = "COLOR" }
-    dataSets     = [{ plotType = "STACKED_BAR", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = { filter = v[0], aggregation = { alignmentPeriod = "86400s", perSeriesAligner = "ALIGN_SUM", crossSeriesReducer = "REDUCE_SUM", groupByFields = v[1] } } } }]
-    yAxis        = { scale = "LINEAR" }
-  } }
+  # A collapsed group holds every tile whose rows fall inside its own (Cloud Monitoring's collapsibleGroup)
+  group = { for k, title in {
+    website = "Website detail (${local.site_name}): traffic, speed, cold starts, instances, uptime by region"
+    scoring = "Scoring detail (${local.risk_name}): SLO budgets and cost over time, traffic, speed, model versions"
+    data    = "Data and model detail: refresh run time, drift verdicts, the Airflow VM, what each part bills"
+  } : k => { title = title, collapsibleGroup = { collapsed = true } } }
 
   product_tiles = [for t in [
-    { x = 0, y = 0, w = 48, h = 6, widget = {
-      title = "Is Meridian working? Read this first"
+    { x = 0, y = 0, w = 48, h = 4, widget = {
+      title = "How to read this"
       text = { format = "MARKDOWN", content = join(" ", [
-        "**Top row: green means working.** Both uptime checks pass from every region, and the data was refreshed in the last ${local.fresh_hours} h.",
-        "**Website** (`${local.site_name}`): what visitors see. Its cold start must stay under the uptime check's ${local.views.timeout_s} s timeout, and from the evening of Dec 7 the expo keeps ${local.cfg.warm.instances} or more instances warm ([warm] in deploy.toml).",
-        "**Scoring** (`${local.risk_name}`): Check a push's review priority. **Data**: the nightly refresh and its drift check. Drift says retrain while [retrain] is off, so a red drift bar is known, not new.",
-        "**Airflow VM** (`${local.airflow.name}`) runs about 4 h a night, so gaps outside that window are normal.",
-        "Lines are deploy.toml's bars; alerts page Slack (monitoring.tf). The SLO and cost panel is the S6 dashboard.",
+        "**Top row: green means fine.** Is the website up, is scoring up, did last night's data run, is the model drifting, how much of the SLO's error budget is left, what a score costs.",
+        "**Below it, why:** drift per feature, the nightly runs, errors and speed for both services, and every alert.",
+        "**The three groups at the bottom open the detail.** Lines on charts are deploy.toml's bars; alerts page Slack.",
+        "Drift says retrain while [retrain] is off, so a drift alert is known, not new. The Airflow VM only runs 01:45-06:00 UTC.",
       ]) }
     } },
-    { x = 0, y = 6, w = 12, h = 7, widget = {
-      title = "Website up: /api/home passing, share of regions"
-      scorecard = {
-        timeSeriesQuery = { timeSeriesFilter = local.uptime_by_check.website, unitOverride = "10^2.%" }
-        thresholds      = [{ value = 0.99, color = "YELLOW", direction = "BELOW" }, { value = 0.5, color = "RED", direction = "BELOW" }]
-      }
-    } },
-    { x = 12, y = 6, w = 12, h = 7, widget = {
-      title = "Scoring up: /health passing, share of regions"
-      scorecard = {
-        timeSeriesQuery = { timeSeriesFilter = local.uptime_by_check.scoring, unitOverride = "10^2.%" }
-        thresholds      = [{ value = 0.99, color = "YELLOW", direction = "BELOW" }, { value = 0.5, color = "RED", direction = "BELOW" }]
-      }
-    } },
-    { x = 24, y = 6, w = 12, h = 7, widget = {
-      title = "Data fresh: good refresh runs, last ${local.fresh_hours} h (0 = a night missed)"
+
+    { x = 0, y = 4, w = 8, h = 7, widget = { title = "Website up (share of regions passing)", scorecard = merge(local.up_card, { timeSeriesQuery = { timeSeriesFilter = local.uptime_by_check.website, unitOverride = "10^2.%" } }) } },
+    { x = 8, y = 4, w = 8, h = 7, widget = { title = "Scoring up (share of regions passing)", scorecard = merge(local.up_card, { timeSeriesQuery = { timeSeriesFilter = local.uptime_by_check.scoring, unitOverride = "10^2.%" } }) } },
+    { x = 16, y = 4, w = 8, h = 7, widget = {
+      title = "Data fresh: good runs, last ${local.fresh_hours} h (0 = a night missed)"
       scorecard = {
         timeSeriesQuery = { prometheusQuery = "sum(increase(${local.refresh_ok}[${local.fresh_hours}h])) or vector(0)" }
         thresholds      = [{ value = 1, color = "RED", direction = "BELOW" }]
       }
     } },
-    { x = 36, y = 6, w = 12, h = 7, widget = {
-      title     = "Scores answered, last ${local.slo.window_days} days"
-      scorecard = { timeSeriesQuery = { prometheusQuery = local.scores_in_window } }
+    { x = 24, y = 4, w = 8, h = 7, widget = {
+      title = "Drift: highest PSI on a top feature, last ${local.fresh_hours} h (retrain at ${local.drift.psi})"
+      scorecard = {
+        timeSeriesQuery = { timeSeriesFilter = { filter = local.top_psi, aggregation = { alignmentPeriod = "${local.fresh_hours * 3600}s", perSeriesAligner = "ALIGN_PERCENTILE_99", crossSeriesReducer = "REDUCE_MAX" } } }
+        thresholds      = [{ value = local.drift.psi, color = "RED", direction = "ABOVE" }]
+      }
+    } },
+    { x = 32, y = 4, w = 8, h = 7, widget = {
+      title = "Scoring error budget left, ${local.slo.window_days} days"
+      scorecard = {
+        timeSeriesQuery = { timeSeriesFilter = { filter = local.budget.error }, unitOverride = "10^2.%" }
+        thresholds      = [{ value = 0.25, color = "YELLOW", direction = "BELOW" }, { value = 0.05, color = "RED", direction = "BELOW" }]
+      }
+    } },
+    { x = 40, y = 4, w = 8, h = 7, widget = {
+      title     = "Cost per 1,000 scores, ${local.slo.window_days} days (USD, list price)"
+      scorecard = { timeSeriesQuery = { prometheusQuery = local.cost_per_1000 } }
     } },
 
-    { x = 0, y = 13, w = 48, h = 2, widget = { text = { format = "MARKDOWN", content = "### Website: `${local.site_name}`" } } },
-    { x = 0, y = 15, w = 16, h = 8, widget = { title = "Website requests per second, by response class", xyChart = local.per_service.site.rate } },
-    { x = 16, y = 15, w = 16, h = 8, widget = { title = "Website 5xx share, ${local.alerts.error_window_min}-minute windows", xyChart = local.per_service.site.errors } },
-    { x = 32, y = 15, w = 16, h = 8, widget = { title = "Website latency p50 and p95, ms", xyChart = local.pct_chart.site_latency } },
-    { x = 0, y = 23, w = 16, h = 8, widget = { title = "Website cold starts: start-up p50 and p95, ms", xyChart = local.pct_chart.site_cold } },
-    { x = 16, y = 23, w = 16, h = 8, widget = { title = "Website instances, active and idle", xyChart = local.instances.site } },
-    { x = 32, y = 23, w = 16, h = 8, widget = {
-      title = "Website /api/home uptime check passing, by region"
+    { x = 0, y = 11, w = 32, h = 9, widget = { title = "Drift: PSI per top feature at each nightly check (the last ${local.drift.window_days} days vs the reference year)", xyChart = local.chart.psi } },
+    { x = 32, y = 11, w = 16, h = 9, widget = { title = "Nightly refresh runs, by outcome", xyChart = local.chart.runs } },
+    { x = 0, y = 20, w = 24, h = 8, widget = { title = "5xx share, website and scoring, ${local.alerts.error_window_min}-minute windows", xyChart = local.errors_both } },
+    { x = 24, y = 20, w = 24, h = 8, widget = { title = "p95 latency, website and scoring, ms", xyChart = local.chart.p95_both } },
+    { x = 0, y = 28, w = 48, h = 7, widget = {
+      title = "Incidents from every alert: website, scoring, refresh, drift"
+      # the widget takes alertPolicies/<id>, not the policy's full name
+      incidentList = { policyNames = [for p in [
+        google_monitoring_alert_policy.views_down, google_monitoring_alert_policy.down, google_monitoring_alert_policy.errors,
+        google_monitoring_alert_policy.slow, google_monitoring_alert_policy.job_failed, google_monitoring_alert_policy.drift,
+      ] : regex("alertPolicies/[^/]+$", p.name)] }
+    } },
+
+    { x = 0, y = 35, w = 48, h = 16, widget = local.group.website },
+    { x = 0, y = 35, w = 16, h = 8, widget = { title = "Requests per second, by response class", xyChart = local.chart.site_rate } },
+    { x = 16, y = 35, w = 16, h = 8, widget = { title = "Latency p50 and p95, ms", xyChart = local.pct_chart.site_latency } },
+    { x = 32, y = 35, w = 16, h = 8, widget = { title = "Cold starts: start-up p50 and p95, ms", xyChart = local.pct_chart.site_cold } },
+    { x = 0, y = 43, w = 24, h = 8, widget = { title = "Instances, active and idle", xyChart = local.chart.site_inst } },
+    { x = 24, y = 43, w = 24, h = 8, widget = { title = "/api/home uptime check passing, by region", xyChart = local.chart.site_regions } },
+
+    { x = 0, y = 51, w = 48, h = 24, widget = local.group.scoring },
+    { x = 0, y = 51, w = 24, h = 8, widget = {
+      title = "SLO budgets left over time (100% = untouched)"
       xyChart = {
         chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = merge(local.uptime_by_check.website, { aggregation = merge(local.uptime_by_check.website.aggregation, { groupByFields = ["metric.label.checker_location"] }) }) } }]
+        dataSets = [for name, filter in local.budget : {
+          legendTemplate  = "${name} budget"
+          plotType        = "LINE"
+          targetAxis      = "Y1"
+          timeSeriesQuery = { timeSeriesFilter = { filter = filter }, unitOverride = "10^2.%" }
+        }]
+        yAxis = { scale = "LINEAR" }
+      }
+    } },
+    { x = 24, y = 51, w = 24, h = 8, widget = {
+      title = "Cost per 1,000 scores over time, each point the ${local.slo.window_days} days before it (USD)"
+      xyChart = {
+        chartOptions = { mode = "COLOR" }
+        dataSets     = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { prometheusQuery = local.cost_per_1000 } }]
         yAxis        = { scale = "LINEAR" }
       }
     } },
+    { x = 0, y = 59, w = 16, h = 8, widget = { title = "Requests per second, by response class", xyChart = local.chart.score_rate } },
+    { x = 16, y = 59, w = 16, h = 8, widget = { title = "Latency p50 and p95, ms", xyChart = local.pct_chart.score_latency } },
+    { x = 32, y = 59, w = 16, h = 8, widget = { title = "Cold starts: start-up p50 and p95, ms", xyChart = local.pct_chart.score_cold } },
+    { x = 0, y = 67, w = 16, h = 8, widget = { title = "Instances, active and idle", xyChart = local.chart.score_inst } },
+    { x = 16, y = 67, w = 16, h = 8, widget = { title = "Scores per hour, by model version (a canary shows two)", xyChart = local.chart.versions } },
+    { x = 32, y = 67, w = 16, h = 8, widget = { title = "/health uptime check passing, by region", xyChart = local.chart.score_regions } },
 
-    { x = 0, y = 31, w = 48, h = 2, widget = { text = { format = "MARKDOWN", content = "### Scoring: `${local.risk_name}`" } } },
-    { x = 0, y = 33, w = 16, h = 8, widget = { title = "Scoring requests per second, by response class", xyChart = local.per_service.score.rate } },
-    { x = 16, y = 33, w = 16, h = 8, widget = { title = "Scoring 5xx share, ${local.alerts.error_window_min}-minute windows (alert above ${local.bars.error})", xyChart = local.per_service.score.errors } },
-    { x = 32, y = 33, w = 16, h = 8, widget = { title = "Scoring latency p50 and p95, ms", xyChart = local.pct_chart.score_latency } },
-    { x = 0, y = 41, w = 16, h = 8, widget = { title = "Scoring cold starts: start-up p50 and p95, ms", xyChart = local.pct_chart.score_cold } },
-    { x = 16, y = 41, w = 16, h = 8, widget = { title = "Scoring instances, active and idle", xyChart = local.instances.score } },
-    { x = 32, y = 41, w = 16, h = 8, widget = {
-      title = "Scores per hour, by model version (a canary shows two)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_BAR", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.scores } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-
-    { x = 0, y = 49, w = 48, h = 2, widget = { text = { format = "MARKDOWN", content = "### Data and model: the nightly refresh `${local.job_name}`, drift, and the Airflow VM" } } },
-    { x = 0, y = 51, w = 16, h = 8, widget = { title = "Refresh runs per day, by outcome", xyChart = local.daily_bars.runs } },
-    { x = 16, y = 51, w = 16, h = 8, widget = {
+    { x = 0, y = 75, w = 48, h = 16, widget = local.group.data },
+    { x = 0, y = 75, w = 24, h = 8, widget = {
       title = "Refresh run time, p50 and p99 per day (a warm run ~6-8 min, a cold one ~66)"
       xyChart = {
         chartOptions = { mode = "COLOR" }
@@ -154,16 +189,9 @@ locals {
         yAxis = { scale = "LINEAR" }
       }
     } },
-    { x = 32, y = 51, w = 16, h = 8, widget = { title = "Drift checks per day, by verdict (retrain true: drift found; [retrain] is off)", xyChart = local.daily_bars.drift } },
-    { x = 0, y = 59, w = 24, h = 8, widget = {
-      title = "Airflow VM up (seconds of uptime per minute; its window is 01:45-06:00 UTC)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = { filter = "resource.type = \"gce_instance\" AND metric.type = \"compute.googleapis.com/instance/uptime\" AND metric.labels.instance_name = \"${local.airflow.name}\"", aggregation = { alignmentPeriod = "60s", perSeriesAligner = "ALIGN_RATE", crossSeriesReducer = "REDUCE_SUM" } } } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 24, y = 59, w = 24, h = 8, widget = {
+    { x = 24, y = 75, w = 24, h = 8, widget = { title = "Drift verdicts per day (retrain true: a top feature crossed ${local.drift.psi})", xyChart = local.chart.verdicts } },
+    { x = 0, y = 83, w = 24, h = 8, widget = { title = "Airflow VM up (seconds per minute; its window is 01:45-06:00 UTC)", xyChart = local.chart.airflow } },
+    { x = 24, y = 83, w = 24, h = 8, widget = {
       title = "Billable seconds per hour: website, scoring, refresh job"
       xyChart = {
         chartOptions = { mode = "COLOR" }
@@ -175,15 +203,6 @@ locals {
         }]
         yAxis = { scale = "LINEAR" }
       }
-    } },
-
-    { x = 0, y = 67, w = 48, h = 8, widget = {
-      title = "Incidents from every alert: website, scoring, refresh, drift"
-      # the widget takes alertPolicies/<id>, not the policy's full name (as in dashboard.tf)
-      incidentList = { policyNames = [for p in [
-        google_monitoring_alert_policy.views_down, google_monitoring_alert_policy.down, google_monitoring_alert_policy.errors,
-        google_monitoring_alert_policy.slow, google_monitoring_alert_policy.job_failed, google_monitoring_alert_policy.drift,
-      ] : regex("alertPolicies/[^/]+$", p.name)] }
     } },
   ] : merge({ width = t.w, height = t.h, widget = t.widget }, { for k, v in { xPos = t.x, yPos = t.y } : k => v if v > 0 })]
 }
@@ -212,7 +231,7 @@ resource "google_logging_metric" "refresh_duration" {
 
 resource "google_monitoring_dashboard" "product" {
   dashboard_json = jsonencode({
-    displayName  = "Meridian: is it working? The website, scoring, data and Airflow"
+    displayName  = "Meridian: the whole product"
     mosaicLayout = { columns = 48, tiles = local.product_tiles }
   })
 

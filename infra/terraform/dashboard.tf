@@ -1,7 +1,7 @@
-# S6, part 2 (PLAN §5 and §6, the packet's Wed Nov 25): metrics from the D5 log lines, the endpoint's two SLOs, and one
-# dashboard whose top row is the SLO and cost panel the expo asks for: error budget, latency budget, cost per 1,000
-# scores. Every bar and price is deploy.toml's ([service_alerts], [slo], [cost]).
-# Cost: $0. Google doesn't bill dashboards or SLOs. The 4 log-based metrics are custom metrics of a few MiB a month,
+# S6, part 2 (PLAN §5 and §6): metrics from the D5 log lines, the endpoint's two SLOs, and the cost per 1,000 scores.
+# They're charted on the one product dashboard (product.tf), whose top row carries the SLO and cost panel the expo asks
+# for. Every bar and price is deploy.toml's ([service_alerts], [slo], [cost]).
+# Cost: $0. Google doesn't bill dashboards or SLOs. The 5 log-based metrics are custom metrics of a few MiB a month,
 # within the 150 MiB each billing account gets free.
 
 locals {
@@ -100,6 +100,36 @@ resource "google_logging_metric" "drift_checks" {
   depends_on = [google_project_service.api]
 }
 
+# One line per feature per run (refresh/job.py's drift_psi): the PSI the drift check measured, so the dashboard shows how
+# close each top feature is to deploy.toml's [drift] psi, not only the verdict
+resource "google_logging_metric" "drift_psi" {
+  name            = "meridian_drift_psi"
+  description     = "PSI per feature at each refresh's drift check (D5 event drift_psi), by feature"
+  filter          = "${local.job_filter} AND jsonPayload.event = \"drift_psi\""
+  value_extractor = "EXTRACT(jsonPayload.psi)"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "DISTRIBUTION"
+    unit        = "1"
+    labels {
+      key        = "feature"
+      value_type = "STRING"
+    }
+  }
+  label_extractors = {
+    feature = "EXTRACT(jsonPayload.feature)"
+  }
+  bucket_options {
+    linear_buckets { # 0 to 1 in steps of 0.01: a read is within 0.01 of the PSI; above 1 is far past any bar
+      num_finite_buckets = 100
+      width              = 0.01
+      offset             = 0
+    }
+  }
+
+  depends_on = [google_project_service.api]
+}
+
 # The endpoint as a service in Cloud Monitoring, so its SLOs have a home. Both count every request, the uptime
 # check's /health included (Cloud Run's metrics can't tell paths apart), over the last window_days
 
@@ -170,200 +200,4 @@ locals {
     latency = format("%g s", local.alerts.p95_latency_s)
     cold    = format("%g s", local.alerts.cold_start_s)
   }
-
-  # A chart's series: a filter and how to align it
-  series = {
-    for k, v in {
-      requests  = [local.requests, "60s", "ALIGN_RATE", "REDUCE_SUM", ["metric.label.response_code_class"]]
-      instances = ["${local.revisions} AND metric.type = \"run.googleapis.com/container/instance_count\"", "60s", "ALIGN_MAX", "REDUCE_SUM", ["metric.label.state"]]
-      uptime    = ["resource.type = \"uptime_url\" AND metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.labels.check_id = \"${google_monitoring_uptime_check_config.health.uptime_check_id}\"", "${local.alerts.uptime_period_s}s", "ALIGN_FRACTION_TRUE", "REDUCE_MEAN", ["metric.label.checker_location"]]
-      scores    = ["resource.type = \"cloud_run_revision\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.scores.name}\"", "3600s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.model_version"]]
-      runs      = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.refresh_runs.name}\"", "86400s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.outcome"]]
-      drift     = ["resource.type = \"cloud_run_job\" AND metric.type = \"logging.googleapis.com/user/${google_logging_metric.drift_checks.name}\"", "86400s", "ALIGN_SUM", "REDUCE_SUM", ["metric.label.retrain"]]
-      } : k => {
-      filter = v[0]
-      aggregation = {
-        alignmentPeriod    = v[1]
-        perSeriesAligner   = v[2]
-        crossSeriesReducer = v[3]
-        groupByFields      = v[4]
-      }
-    }
-  }
-
-  # Google's API drops zero values, so a tile at x or y = 0 leaves that field out (no diff on the next plan)
-  tiles = [for t in [
-    { x = 0, y = 0, w = 48, h = 5, widget = {
-      title = "How to read this"
-      text = { format = "MARKDOWN", content = join(" ", [
-        "**The top row is the SLO and cost panel** (PLAN §6), for the last ${local.slo.window_days} days.",
-        "A budget is how much of that week's allowance is left: 100% untouched, below 0% the SLO is missed.",
-        "The error budget lets ${local.bars.error} of requests fail; the latency budget lets ${format("%.4g%%", (1 - local.slo.latency_goal) * 100)} take longer than ${local.bars.latency}.",
-        "Cost per 1,000 scores is Cloud Run's list price for the service's instance time and requests (the uptime check's included), over the scores it answered: before the free tier, which makes our real bill $0.",
-        "Lines on the charts are deploy.toml's bars. Alerts page Slack (monitoring.tf).",
-      ]) }
-    } },
-    { x = 0, y = 5, w = 12, h = 8, widget = {
-      title = "Error budget left: ${google_monitoring_slo.availability.display_name}"
-      scorecard = {
-        timeSeriesQuery = { timeSeriesFilter = { filter = local.budget.error }, unitOverride = "10^2.%" }
-        thresholds      = [{ value = 0.25, color = "YELLOW", direction = "BELOW" }, { value = 0.05, color = "RED", direction = "BELOW" }]
-      }
-    } },
-    { x = 12, y = 5, w = 12, h = 8, widget = {
-      title = "Latency budget left: ${google_monitoring_slo.latency.display_name}"
-      scorecard = {
-        timeSeriesQuery = { timeSeriesFilter = { filter = local.budget.latency }, unitOverride = "10^2.%" }
-        thresholds      = [{ value = 0.25, color = "YELLOW", direction = "BELOW" }, { value = 0.05, color = "RED", direction = "BELOW" }]
-      }
-    } },
-    { x = 24, y = 5, w = 12, h = 8, widget = {
-      title     = "Cost per 1,000 scores, last ${local.slo.window_days} days (USD, list price)"
-      scorecard = { timeSeriesQuery = { prometheusQuery = local.cost_per_1000 } }
-    } },
-    { x = 36, y = 5, w = 12, h = 8, widget = {
-      title     = "Scores answered, last ${local.slo.window_days} days"
-      scorecard = { timeSeriesQuery = { prometheusQuery = local.scores_in_window } }
-    } },
-    { x = 0, y = 13, w = 24, h = 8, widget = {
-      title = "Budgets left over time (100% = untouched)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets = [for name, filter in local.budget : {
-          legendTemplate  = "${name} budget"
-          plotType        = "LINE"
-          targetAxis      = "Y1"
-          timeSeriesQuery = { timeSeriesFilter = { filter = filter }, unitOverride = "10^2.%" }
-        }]
-        yAxis = { scale = "LINEAR" }
-      }
-    } },
-    { x = 24, y = 13, w = 24, h = 8, widget = {
-      title = "Cost per 1,000 scores over time, each point the ${local.slo.window_days} days before it (USD, list price)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { prometheusQuery = local.cost_per_1000 } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 0, y = 21, w = 24, h = 8, widget = {
-      title = "Requests per second, by response class"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_AREA", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.requests } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 24, y = 21, w = 24, h = 8, widget = {
-      title = "5xx share of requests, ${local.alerts.error_window_min}-minute windows (alert above ${local.bars.error})"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilterRatio = {
-          numerator   = { filter = "${local.requests} AND metric.labels.response_code_class = \"5xx\"", aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
-          denominator = { filter = local.requests, aggregation = { alignmentPeriod = local.window, perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_SUM", groupByFields = ["resource.label.service_name"] } }
-        } } }]
-        thresholds = [{ label = "alert: ${local.bars.error}", value = local.alerts.error_rate, targetAxis = "Y1" }]
-        yAxis      = { scale = "LINEAR" }
-      }
-    } },
-    { x = 0, y = 29, w = 24, h = 8, widget = {
-      title = "Request latency p50 and p95, ms (alert above ${local.bars.latency})"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets = [for p in [50, 95] : {
-          legendTemplate  = "p${p}"
-          plotType        = "LINE"
-          targetAxis      = "Y1"
-          timeSeriesQuery = { timeSeriesFilter = { filter = local.latencies, aggregation = { alignmentPeriod = "60s", perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_PERCENTILE_${p}" } } }
-        }]
-        thresholds = [{ label = "alert: p95 ${local.bars.latency}", value = local.alerts.p95_latency_s * 1000, targetAxis = "Y1" }]
-        yAxis      = { scale = "LINEAR" }
-      }
-    } },
-    { x = 24, y = 29, w = 24, h = 8, widget = {
-      title = "Cold starts: container start-up p50 and p95, ms (bar ${local.bars.cold})"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets = [for p in [50, 95] : {
-          legendTemplate  = "p${p}"
-          plotType        = "LINE"
-          targetAxis      = "Y1"
-          timeSeriesQuery = { timeSeriesFilter = { filter = "${local.revisions} AND metric.type = \"run.googleapis.com/container/startup_latencies\"", aggregation = { alignmentPeriod = "3600s", perSeriesAligner = "ALIGN_DELTA", crossSeriesReducer = "REDUCE_PERCENTILE_${p}" } } }
-        }]
-        thresholds = [{ label = "bar: ${local.bars.cold}", value = local.alerts.cold_start_s * 1000, targetAxis = "Y1" }]
-        yAxis      = { scale = "LINEAR" }
-      }
-    } },
-    { x = 0, y = 37, w = 16, h = 8, widget = {
-      title = "Instances, active and idle (max ${local.risk.max_instances})"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_AREA", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.instances } }]
-        thresholds   = [{ label = "max", value = local.risk.max_instances, targetAxis = "Y1" }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 16, y = 37, w = 16, h = 8, widget = {
-      title = "Scores per hour, by model version (a canary shows two)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_BAR", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.scores } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 32, y = 37, w = 16, h = 8, widget = {
-      title = "/health uptime check passing, by region"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "LINE", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.uptime } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 0, y = 45, w = 16, h = 8, widget = {
-      title = "Refresh-job runs per day, by outcome"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_BAR", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.runs } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 16, y = 45, w = 16, h = 8, widget = {
-      title = "Drift checks per day, by verdict (retrain true or false)"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets     = [{ plotType = "STACKED_BAR", targetAxis = "Y1", timeSeriesQuery = { timeSeriesFilter = local.series.drift } }]
-        yAxis        = { scale = "LINEAR" }
-      }
-    } },
-    { x = 32, y = 45, w = 16, h = 8, widget = {
-      title = "Billable seconds per hour: the service and the job"
-      xyChart = {
-        chartOptions = { mode = "COLOR" }
-        dataSets = [for name, filter in { service = local.revisions, job = local.job_filter } : {
-          legendTemplate  = name
-          plotType        = "STACKED_BAR"
-          targetAxis      = "Y1"
-          timeSeriesQuery = { timeSeriesFilter = { filter = "${filter} AND metric.type = \"run.googleapis.com/container/billable_instance_time\"", aggregation = { alignmentPeriod = "3600s", perSeriesAligner = "ALIGN_SUM", crossSeriesReducer = "REDUCE_SUM" } } }
-        }]
-        yAxis = { scale = "LINEAR" }
-      }
-    } },
-    { x = 0, y = 53, w = 48, h = 8, widget = {
-      title = "Incidents from the 5 alerts"
-      # the widget takes alertPolicies/<id>, not the policy's full name (Google refuses projects/<p>/alertPolicies/<id>)
-      incidentList = { policyNames = [for p in [
-        google_monitoring_alert_policy.down, google_monitoring_alert_policy.errors, google_monitoring_alert_policy.slow,
-        google_monitoring_alert_policy.job_failed, google_monitoring_alert_policy.drift,
-      ] : regex("alertPolicies/[^/]+$", p.name)] }
-    } },
-  ] : merge({ width = t.w, height = t.h, widget = t.widget }, { for k, v in { xPos = t.x, yPos = t.y } : k => v if v > 0 })]
-}
-
-resource "google_monitoring_dashboard" "meridian" {
-  dashboard_json = jsonencode({
-    displayName  = "Meridian (S6): the endpoint, its SLOs and cost, the refresh job"
-    mosaicLayout = { columns = 48, tiles = local.tiles }
-  })
-
-  depends_on = [google_project_service.api]
 }

@@ -305,9 +305,11 @@ class Run(unittest.TestCase):
             j.run()
         for line in j.lines():
             self.assertTrue({"severity", "event", "model_version", "latency_ms"} <= set(line), line)
-            self.assertIn(line["event"], ("refresh", "drift", "retrain"))
+            self.assertIn(line["event"], ("refresh", "drift", "drift_psi", "retrain"))
             self.assertIsInstance(line["latency_ms"], int)
             self.assertNotIn("@", json.dumps(line))   # no email, ever
+        psi = {x["feature"]: x["psi"] for x in j.lines() if x["event"] == "drift_psi"}
+        self.assertEqual(psi, {"la": 0.28, "nf": 0.01})   # the dashboard's drift chart, one line per feature
 
 
 class ReviewFixes(unittest.TestCase):
