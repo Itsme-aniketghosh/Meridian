@@ -133,7 +133,9 @@ The schedule has been on since Nov 27, after integration (`schedule.paused = fal
 
 Nothing is imported there.
 
-The first apply can stop once with a permission error at `google_project_iam_member.airflow_window` or at the Airflow VM. Google makes Compute Engine's service agent when the API goes on, and a new grant takes a few minutes to apply. Run `apply` again.
+The first apply can stop once at the Airflow VM, for one of two reasons. Run `apply` again (bootstrap.sh does it by itself):
+- A permission error at `google_project_iam_member.airflow_window` or at the VM. Google makes Compute Engine's service agent when the API goes on, and a new grant takes a few minutes to apply.
+- The VM never reaches RUNNING. Its instance schedule stops it at `window_stop` (06:00 UTC), so a VM made just before then is stopped while Terraform waits for it (a fresh-project run on Dec 3). The second apply finds the VM made and goes through.
 
 One catch: a deleted Workload Identity pool keeps its id for 30 days. To rebuild a torn-down project within that time, either use a new project, or run `gcloud iam workload-identity-pools undelete github --location=global --project <project-id>` and import the pool. The Airflow VM's custom role is similar: within 7 days of a destroy, `apply` brings it back by itself, but from day 7 to day 37 its id can't be reused, so use a new project then.
 

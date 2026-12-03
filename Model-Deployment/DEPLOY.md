@@ -163,6 +163,7 @@ Failures the repo has met, and what fixed them. Rows marked *not seen yet* are w
 
 | You see | Why | Fix |
 |---|---|---|
+| the first apply fails at the Airflow VM after about 20 minutes | the VM was made near 06:00 UTC and its own schedule (`window_stop`) stopped it before it ran (Dec 3) | none: bootstrap.sh applies once more by itself, and the second apply goes through in a few minutes |
 | `terraform isn't installed` in Cloud Shell | Cloud Shell dropped Terraform on June 20, 2026 | the pinned install in [infra/terraform/README.md](../infra/terraform/README.md#run-it) |
 | `apply` fails on `google_cloud_run_v2_service_iam_member.public` | your organization blocks `allUsers` (domain-restricted sharing) | set `invoker_iam_disabled = true` on the service in [run.tf](../infra/terraform/run.tf) and remove that resource ([README](../infra/terraform/README.md#if-the-public-access-is-refused)), or use a project outside the organization |
 | `apply` fails on the Workload Identity pool after a teardown | a deleted pool keeps its id for 30 days | a new project, or `gcloud iam workload-identity-pools undelete github --location=global --project <id>` and import it ([README](../infra/terraform/README.md#a-fresh-project)) |
