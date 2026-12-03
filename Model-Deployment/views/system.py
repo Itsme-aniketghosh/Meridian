@@ -121,7 +121,8 @@ def deploys(service, revisions):
 def last_run(job):
     """The job's latest execution as the website shows it: started, ended (None while it runs), how it ended."""
     e = job.get("latestCreatedExecution") or {}
-    return {"started": e.get("createTime"), "ended": e.get("completionTime"), "running": bool(e) and not e.get("completionTime"),
+    return {"started": e.get("createTime"), "ended": e.get("completionTime"),
+            "running": bool(e) and not e.get("completionTime"),
             "outcome": (e.get("completionStatus") or "").replace("EXECUTION_", "").lower() or None}
 
 
@@ -199,7 +200,8 @@ def update(cfg=None, get=get_json, post=post_json, now=None):
             age = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(last["started"].replace("Z", "+00:00"))
                    ).total_seconds() if last["started"] else None
             if age is not None and age < COOLDOWN_S:
-                return {"started": False, "why": f"The last update started {max(1, int(age // 60))} min ago: one an hour at most.",
+                why = f"The last update started {max(1, int(age // 60))} min ago: one an hour at most."
+                return {"started": False, "why": why,
                         "refresh": last}
             post(job_url(cfg) + ":run")
         except Exception as e:

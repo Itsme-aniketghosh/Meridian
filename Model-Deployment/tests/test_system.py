@@ -15,7 +15,8 @@ RUN = (f"https://run.googleapis.com/v2/projects/{CFG['gcp']['project']}/location
 GCS = f"https://storage.googleapis.com/storage/v1/b/{CFG['buckets']['monitor']}/o"
 URI = "https://meridian-risk-x.a.run.app"
 JOB = S.job_url(CFG)
-DONE = {"latestCreatedExecution": {"name": "e1", "createTime": "2026-12-03T03:00:05Z", "completionTime": "2026-12-03T03:06:20Z",
+DONE = {"latestCreatedExecution": {"name": "e1", "createTime": "2026-12-03T03:00:05Z",
+                                   "completionTime": "2026-12-03T03:06:20Z",
                                    "completionStatus": "EXECUTION_SUCCEEDED"}}
 
 SERVICE = {  # Cloud Run v2's service, as it answers: it names who made and last changed it
@@ -165,14 +166,16 @@ class Update(unittest.TestCase):
 
     def test_the_panel_shows_the_last_run(self):
         self.assertEqual(S.build(CFG, get=fake(answers()))["refresh"],
-                         {"started": "2026-12-03T03:00:05Z", "ended": "2026-12-03T03:06:20Z", "running": False, "outcome": "succeeded"})
+                         {"started": "2026-12-03T03:00:05Z", "ended": "2026-12-03T03:06:20Z", "running": False,
+                          "outcome": "succeeded"})
 
     def test_starts_when_the_last_run_is_old(self):
         out, posts = self.run_at(DONE, "2026-12-03T05:00:00+00:00")
         self.assertEqual((out, posts), ({"started": True}, [JOB + ":run"]))
 
     def test_never_while_one_runs(self):
-        out, posts = self.run_at({"latestCreatedExecution": {"createTime": "2026-12-01T03:00:00Z"}}, "2026-12-03T05:00:00+00:00")
+        running = {"latestCreatedExecution": {"createTime": "2026-12-01T03:00:00Z"}}
+        out, posts = self.run_at(running, "2026-12-03T05:00:00+00:00")
         self.assertEqual((out["started"], posts), (False, []))
         self.assertIn("already running", out["why"])
 
