@@ -202,7 +202,8 @@ class Block:
 
     def meta(self):
         return {"run_id": self.run_id, "snapshot_at": self.at, "status": self.status, "coverage": self.coverage,
-                "data": "fixture" if self.fixture else "real", "note": FIXTURE_NOTE if self.fixture else ""}
+                "data": "fixture" if self.fixture else "real", "note": FIXTURE_NOTE if self.fixture else "",
+                "shas": {} if self.fixture else self.shas}   # each repo's pinned commit: the site's file links
 
 
 class Site:

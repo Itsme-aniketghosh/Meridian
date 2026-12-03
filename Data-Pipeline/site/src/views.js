@@ -1,9 +1,9 @@
 /* The four doors of 02-product, each one views.py endpoint: staff, owner, consumer, push, plus the ticket tools. */
 import React, { useState, useEffect } from "react";
-import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC, FORMATS, bySite } from "./lib.js";
-import { BuildPush } from "./build.js";
+import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC, FORMATS, bySite, ghFile, FileLink } from "./lib.js";
+import { BuildPush, PasteChange } from "./build.js";
 import { useSystem } from "./pipeline.js";
-import { LEADS, loadOwners } from "./work.js";
+import { LEADS, loadOwners, useTeams } from "./work.js";
 
 const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : null}</div>${children}</div>`;
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
@@ -61,12 +61,15 @@ function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
       <button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button></div>
   </form>`;
 }
-export function Retirements({ go, params, level }) {
+export function Retirements({ go, params, level, team }) {
   const { data: sc, error, loading } = useApi("/api/scopes");
   const RANK = { STALLED: 0, blocked: 1, moving: 2, done: 3 };   // stalled first, then the most call sites (the API's order)
   const all = sc ? recs(sec(sc, "Retiring APIs")).sort((a, b) => (RANK[a.status] ?? 4) - (RANK[b.status] ?? 4)) : [];
   const [only, setOnly] = useState(""), [q, setQ] = useState("");
-  const rows = all.filter((r) => (!only || r.status === only) && (r.symbol + " " + r.repo).toLowerCase().includes(q.trim().toLowerCase()));
+  const teams = useTeams(), [mineOnly, setMineOnly] = useState(false);   // All teams by default; one click narrows to yours
+  const ours = team && teams.data && teams.data[team] ? new Set(teams.data[team].map((a) => a.repo + " " + a.symbol)) : null;
+  const rows = all.filter((r) => (!only || r.status === only) && (!mineOnly || !ours || ours.has(r.repo + " " + r.symbol))
+    && (r.symbol + " " + r.repo).toLowerCase().includes(q.trim().toLowerCase()));
   const kinds = Object.keys(RANK).filter((k) => all.some((r) => r.status === k));
   const start = Math.max(0, rows.findIndex((r) => r.repo === params.repo && r.symbol === params.symbol));
   const [i, setI] = useState(start);
@@ -92,7 +95,8 @@ export function Retirements({ go, params, level }) {
         ${stalled ? ` ${n(stalled)} ${stalled === 1 ? "is" : "are"} stalled: nobody has changed ${stalled === 1 ? "its" : "their"} calls lately.` : " None is stalled."}</p>
       ${adding && newIssue ? html`<${RetireForm} repos=${repos} all=${all} newIssue=${newIssue} onCancel=${() => setAdding(false)}
         onTracked=${(r) => { setOnly(""); setQ(""); setI(all.indexOf(r)); }} />` : null}
-      <div class="filters"><input class="field" type="search" placeholder="Find an API or repository" aria-label="Find an API or repository" value=${q}
+      <div class="filters">${ours ? html`<${TeamSeg} team=${team} mine=${mineOnly} set=${(x) => { setMineOnly(x); setI(0); }} count=${ours.size} total=${all.length} />` : null}
+        <input class="field" type="search" placeholder="Find an API or repository" aria-label="Find an API or repository" value=${q}
           onInput=${(e) => { setQ(e.target.value); setI(0); }} onKeyDown=${(e) => e.key === "Escape" && (setQ(""), setI(0))} />
         ${kinds.length > 1 ? html`<div class="seg" role="group" aria-label="Status">${[["", "All", all.length], ...kinds.map((k) => [k, STATUS_WORD[k], all.filter((r) => r.status === k).length])].map(([k, l, c]) =>
           html`<button key=${k} aria-pressed=${only === k} onClick=${() => { setOnly(k); setI(0); }}>${l} <span class="muted">${n(c)}</span></button>`)}</div>` : null}</div>
@@ -105,12 +109,16 @@ export function Retirements({ go, params, level }) {
             <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}${r.teams > 1 ? html` <span class="muted">· ${nn(r.teams, "team")}</span>` : null}</span></span>
             <${Status} s=${r.status} />
             <span class="next">${nextStep(r, ownerOf(r)) ?? html`<span class="muted">Reading…</span>`}</span>
-            <span class="r">${n(r["call sites"])}</span></button><//>`) : html`<p class="empty">${all.length ? "No API matches." : "No API being retired has call sites left."}</p>`}
+            <span class="r">${n(r["call sites"])}</span></button><//>`) : html`<p class="empty">${!all.length ? "No API being retired has call sites left." : mineOnly && !q && !only ? `${short(team)} doesn't call any API being retired.` : "No API matches."}</p>`}
         </div></div>
     </div>
     <aside class="peek" aria-live="polite">${m ? html`<${Brief} key=${m.repo + m.symbol} m=${m} go=${go} />` : null}</aside>
   </div>`;
 }
+/* All teams or only the viewer's: the list starts on all, so a demo can show every team, then narrow with one click */
+export const TeamSeg = ({ team, mine, set, count, total }) => html`<div class="seg" role="group" aria-label="Whose work">
+  <button aria-pressed=${!mine} onClick=${() => set(false)}>All teams ${total != null ? html`<span class="muted">${n(total)}</span>` : null}</button>
+  <button aria-pressed=${mine} onClick=${() => set(true)} title=${team}>${short(team)} ${count != null ? html`<span class="muted">${n(count)}</span>` : null}</button></div>`;
 /* the list's groups: what needs a lead first */
 const GROUP = { STALLED: "Needs you", blocked: "Needs you", moving: "Moving", done: "Done" };
 /* one line per API: the first reason's fix (the auditor's order), else what its status asks for. null while its
@@ -119,8 +127,12 @@ function nextStep(r, owner) {
   if (r.status === "done") return "Nothing left: every call is gone";
   if (!owner) return null;
   const reasons = sec(owner, "Possible reasons, for each stalled team");
-  const w = whyOf(reasons ? reasons.texts : [])[0];
-  if (w && WHY[w.reason]) return WHY[w.reason](w.evidence)[1] + (r.teams > 1 && w.teams ? ` (${n(w.teams)} of ${n(r.teams)} teams)` : "");
+  const why = whyOf(reasons ? reasons.texts : []).filter((x) => WHY[x.reason]);
+  const of = (x) => (r.teams > 1 && x.teams ? ` (${n(x.teams)} of ${n(r.teams)} teams)` : "");
+  const quiet = why.find((x) => x.reason === "Never notified"), w = why.find((x) => x !== quiet);
+  if (w) { const todo = WHY[w.reason](w.evidence)[1] + of(w);
+    return quiet ? html`<${React.Fragment}><span>${todo}</span><span class="also">and raise a ticket: none covers it yet</span><//>` : todo; }
+  if (quiet) return "Raise a ticket" + of(quiet);
   return r.status === "blocked" ? "Agree who goes first with the team it waits on"
     : r.status === "moving" ? "On track: follow its progress" : "Chase the team: nobody has changed these calls";
 }
@@ -304,7 +316,8 @@ export function Team({ go, params }) {
   const sites = files ? files.rows.reduce((a, r) => a + r[1], 0) : 0;
   const allSwaps = diffs && diffs.diffs.length ? diffs.diffs.map((d) => d.body).join("\n\n") : "";
   const mine = tix.data ? tix.data.sections.filter((s) => s.texts).map((s) => ({ ...s, texts: s.texts.filter((t) => !t.team || t.team === params.team).map((t) => ({ ...t, body: without(t.body, skip) })) })) : [];
-  const tickCell = (c, val) => (c === "path" ? html`<label class="tick"><input type="checkbox" checked=${!skip.has(val)} onChange=${() => tick(val)} /><span class="mono">${val}</span></label>` : val == null ? "–" : typeof val === "number" ? n(val) : val);
+  const link = (where) => ghFile(v.meta, v.scope.repo, where);
+  const tickCell = (c, val) => (c === "path" ? html`<span class="tick-row"><label class="tick"><input type="checkbox" checked=${!skip.has(val)} onChange=${() => tick(val)} /><span class="mono">${val}</span></label><${FileLink} href=${link(val)} /></span>` : val == null ? "–" : typeof val === "number" ? n(val) : val);
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${v.meta} />
@@ -314,7 +327,7 @@ export function Team({ go, params }) {
       ${files && files.rows.length ? html`<p class="sub" style=${{ whiteSpace: "normal" }}>Untick a file to leave it out of the ticket drafts and the swaps${skip.size ? ` (${n(skip.size)} left out)` : ""}.</p>` : null}
       ${v.sections.filter((s) => s.title !== "Diffs" && !(s.rows && !s.rows.length)).map((s) => html`<${Section} key=${s.title} s=${s} max=${15} cell=${s === files ? tickCell : undefined} />`)}
       ${diffs && diffs.diffs.length > 1 ? html`<div class="acts"><${CopyBtn} text=${allSwaps} id="all" label=${`Copy all ${diffs.diffs.length} swaps`} copied=${copied} copy=${copy} /></div>` : null}
-      ${diffs && diffs.diffs.length ? html`<${Section} s=${diffs} />` : null}
+      ${diffs && diffs.diffs.length ? html`<${Section} s=${diffs} link=${link} />` : null}
       <p class="sub" style=${{ whiteSpace: "normal" }}>A call inside an <code>except</code> block has no swap: a person decides the handling.</p>
     </div>
     <aside class="peek"><div class="peek-in">
@@ -343,7 +356,7 @@ function priority(p) {
 export function Push() {
   const [score, setScore] = useState({});
   const [ex, setEx] = useState(0);
-  const [made, setMade] = useState(false);   // false: a past commit; true: a push the visitor makes up (build.js)
+  const [made, setMade] = useState("paste");   // your own change, a past commit, or a push the visitor makes up (build.js)
   const run = (body) => {
     setScore({ loading: true });
     fetch(RISK + "/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -354,9 +367,9 @@ export function Push() {
   return html`<div class="content single"><div class="list-col">
     <${Head} title="Check a push" sub="How closely to review a change before you merge, learned from which past Spark changes later needed a bug fix. A suggestion for the reviewer: it never blocks a merge." />
     <div class="review">
-      <div class="seg" role="group" aria-label="What to check">${[[false, "A past Spark commit"], [true, "Make one up"]].map(([k, l]) =>
+      <div class="seg" role="group" aria-label="What to check">${[["paste", "Paste your change"], ["past", "A past Spark commit"], ["made", "Make one up"]].map(([k, l]) =>
         html`<button key=${l} aria-pressed=${made === k} disabled=${score.loading} onClick=${() => { setMade(k); setScore({}); }}>${l}</button>`)}</div>
-      ${made ? html`<${BuildPush} run=${run} busy=${score.loading} />` : html`<div class="review-pick"><label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} disabled=${score.loading} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
+      ${made === "paste" ? html`<${PasteChange} run=${run} busy=${score.loading} />` : made === "made" ? html`<${BuildPush} run=${run} busy=${score.loading} />` : html`<div class="review-pick"><label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} disabled=${score.loading} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
         ${EXAMPLES.map(([r, c, why], k) => html`<option key=${c} value=${k}>${r} ${c.slice(0, 7)} · ${why}</option>`)}</select></label>
         <button class="btn" onClick=${() => run({ repo: EXAMPLES[ex][0], sha: EXAMPLES[ex][1] })} disabled=${score.loading}>${score.loading ? "Checking…" : "Check it"}</button></div>`}
       ${s ? html`<div class="review-out" aria-live="polite"><div class="score"><b>${pr.word}</b><span class="status"><span class=${"dot " + pr.dot} aria-hidden="true"></span><span class="word">${pr.how}</span></span></div>
@@ -371,34 +384,52 @@ export function Push() {
    Meridian never files anything: a ticket is copied into the team's tracker as Plain text, Jira or Slack */
 const NO_DRAFT = /^Draft ticket for [^:]+:\s*/;
 /* one missing ticket: a title and two lines a lead reads at a glance; the full text (every file and line) folds away */
-function TicketCard({ t, symbol, id, copied, copy }) {
+/* GitHub takes a new issue's text in its URL, which has a length limit: a long ticket keeps its first lines and says
+   where the rest is */
+const ISSUE_MAX = 6000;
+function issueUrl(newIssue, title, body) {
+  let text = body;
+  if (text.length > ISSUE_MAX) {
+    const lines = text.split("\n"), kept = [];
+    for (const l of lines) { if (kept.join("\n").length + l.length > ISSUE_MAX) break; kept.push(l); }
+    text = kept.join("\n") + `\n\n… and ${lines.length - kept.length} more lines: copy the full ticket from Meridian's Raise a ticket page.`;
+  }
+  return `${newIssue}?${new URLSearchParams({ title, body: text })}`;
+}
+function TicketCard({ t, symbol, id, copied, copy, newIssue, link }) {
   const f = t.facts || {};
   const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites);
   const title = f.count ? `Move ${nn(f.count, "call")} off ${symbol} in ${short(t.team)}` : t.body.split("\n")[0].replace(NO_DRAFT, "");
   const [open, setOpen] = useState(false), [edit, setEdit] = useState(false), [text, setText] = useState(null), [form, setForm] = useState("jira");
   const src = text ?? bySite([title, ...t.body.split("\n").slice(1)].join("\n"));
   const out = FORMATS[form][1](src);
-  const top = files.slice(0, 3).map((x) => x.path.split("/").slice(-2).join("/"));
+  const top = files.slice(0, 3);
   return html`<div class="ticket">
     <div class="ticket-h"><b>${title}</b>
-      <span class="sub">${files.length ? `${nn(files.length, "file")} · start with ${top.join(", ")}${files.length > 3 ? ", …" : ""}` : `For ${short(t.team)}`}</span>
+      <span class="sub">${files.length ? html`${nn(files.length, "file")} · start with ${top.map((x, k) => html`<${React.Fragment} key=${x.path}>${k ? ", " : ""}<${FileLink} href=${link(x.path)} title=${x.path}>${x.path.split("/").slice(-2).join("/")}</${FileLink}><//>`)}${files.length > 3 ? ", …" : ""}` : `For ${short(t.team)}`}</span>
       <span class="sub">No ticket covers this work yet, so the team may not know it's theirs.</span></div>
     ${open ? (edit ? html`<textarea class="field" aria-label="Edit the ticket" value=${src} onChange=${(e) => setText(e.target.value)} />`
       : html`<pre class="ticket-body">${out}</pre>`) : null}
-    <div class="ticket-acts"><${CopyBtn} text=${out} id=${id} label="Copy ticket" copied=${copied} copy=${copy} />
+    <div class="ticket-acts">${newIssue ? html`<a class="btn" href=${issueUrl(newIssue, src.split("\n")[0].trim() || title, `Replace every call to \`${symbol}\` in these files. No ticket covered this work yet.\n\n` + src.split("\n").slice(1).join("\n").trim())} target="_blank" rel="noopener noreferrer">Open as a GitHub issue<${Icon} d=${IC.ext} size=${13} /></a>` : null}
+      <${CopyBtn} text=${out} id=${id} label="Copy ticket" copied=${copied} copy=${copy} />
       <div class="seg" role="group" aria-label="Copy as">${Object.entries(FORMATS).map(([k, [l]]) =>
         html`<button key=${k} aria-pressed=${form === k} onClick=${() => setForm(k)}>${l}</button>`)}</div>
       <button class="btn ghost" onClick=${() => { setOpen(!open || edit); setEdit(false); }}>${open && !edit ? "Hide the ticket" : "Show the ticket"}</button>
       <button class="btn ghost" onClick=${() => { setOpen(true); setEdit(!edit); }}>${edit ? "Done" : "Edit"}</button></div>
   </div>`;
 }
-export function Tickets({ params }) {
+export function Tickets({ params, team }) {
   const { data: v, error, loading } = useApi("/api/tickets" + qs({ repo: params.repo, symbol: params.symbol }));
   const [copied, copy] = useCopy();
+  const sys = useSystem(), newIssue = sys && sys.links && sys.links.new_issue;
+  const [mineOnly, setMineOnly] = useState(false);
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const symbol = v.scope.symbol, by = (p) => v.sections.find((s) => p.test(s.title));
-  const drafts = (by(/^Drafts$/) || { texts: [] }).texts;
+  const allDrafts = (by(/^Drafts$/) || { texts: [] }).texts;
+  const hasMine = team && allDrafts.some((t) => t.team === team);
+  const drafts = mineOnly && hasMine ? allDrafts.filter((t) => t.team === team) : allDrafts;
+  const link = (path) => ghFile(v.meta, v.scope.repo, path);
   const rewrites = (by(/^Suggested rewrites/) || { texts: [] }).texts;
   const vague = recs(by(/^Vague tickets/)), wrong = recs(by(/^Wrong owner/));
   const fix = [...vague.map((r, k) => ({ ticket: r.ticket, problem: `Too vague for a team to act on: ${String(r.problem).replace(/\.$/, "")}.`,
@@ -406,9 +437,10 @@ export function Tickets({ params }) {
     ...wrong.map((r) => ({ ticket: r.ticket, problem: `Some of its calls belong to ${short(r.team)}, which the ticket doesn't name. Add them, or raise one for them.` }))];
   return html`<div class="content single"><div class="list-col">
     <${DataLine} meta=${v.meta} />
-    <${Head} title="Raise a ticket" sub=${html`<span>For <code>${symbol}</code> in <span class="mono">${v.scope.repo}</span>: the tickets your tracker is missing, written from the code. Copy one into Jira or Slack; Meridian never files anything.</span>`} />
+    <${Head} title="Raise a ticket" sub=${html`<span>For <code>${symbol}</code> in <span class="mono">${v.scope.repo}</span>: the tickets your tracker is missing, written from the code. Open one as a GitHub issue, or copy it into Jira or Slack. Meridian never files anything itself.</span>`} />
+    ${hasMine ? html`<div class="filters"><${TeamSeg} team=${team} mine=${mineOnly} set=${setMineOnly} count=${allDrafts.filter((t) => t.team === team).length} total=${allDrafts.length} /></div>` : null}
     ${drafts.length ? html`<div class="section"><div class="section-h"><h2>Tickets to raise</h2><small>${nn(drafts.length, "team")} with work and no ticket</small></div>
-      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} id=${"t" + k} copied=${copied} copy=${copy} />`)}</div></div>` : null}
+      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} id=${"t" + k} copied=${copied} copy=${copy} newIssue=${newIssue} link=${link} />`)}</div></div>` : null}
     ${fix.length ? html`<div class="section"><div class="section-h"><h2>Tickets to fix</h2><small>Already in your tracker, but they won't get the work done as written</small></div>
       <div class="tickets">${fix.map((x, k) => html`<div class="ticket" key=${x.ticket + k}><div class="ticket-h"><b class="mono">${x.ticket}</b><span class="sub">${x.problem}</span></div>
         ${x.rewrite ? html`<div class="ticket-acts"><${CopyBtn} text=${x.rewrite.body} id=${"r" + k} label="Copy the rewrite" copied=${copied} copy=${copy} /></div>` : null}</div>`)}</div></div>` : null}
