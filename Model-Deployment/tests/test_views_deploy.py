@@ -23,6 +23,7 @@ REPO = DEPLOY.parent
 sys.path.insert(0, str(DEPLOY))
 import notify as N  # noqa: E402
 import views_smoke as V  # noqa: E402
+import views_warm as W  # noqa: E402
 
 VIEWS_YML = REPO / ".github" / "workflows" / "views.yml"
 RUN_ID = "c5118b019d642a9b"
@@ -192,6 +193,30 @@ class StartAgrees(unittest.TestCase):
         text = Path(spec.origin).read_text(encoding="utf-8")
         for name in ("MERIDIAN_BLOCK_URI", "MERIDIAN_RUN_ID"):
             self.assertIn(name, text)
+
+
+class Warm(unittest.TestCase):
+    """views_warm.py opens every page the website asks for, spelled as it asks, and never fails a deploy."""
+    HOME = '{"links": [["acme/shop", "/home?repo=acme%2Fshop"], ["acme/web", "/home?repo=acme%2Fweb"]]}'
+
+    def test_every_overview_the_lists_and_the_first_repositorys_exports(self):
+        self.assertEqual(W.paths(self.HOME), [
+            "/api/home?repo=acme%2Fshop", "/api/home?repo=acme%2Fweb", "/api/staff", "/api/tickets", "/api/push",
+            "/api/scopes", "/api/export?repo=acme%2Fshop&agent=claude", "/api/export?repo=acme%2Fshop&agent=codex"])
+        self.assertEqual(W.paths('{"links": []}')[-1], "/api/export?agent=codex")
+
+    def test_a_failed_page_is_a_warning_not_a_failure(self):
+        seen = []
+
+        def pager(url, path, timeout):
+            seen.append(path)
+            if path == "/api/push":
+                raise TimeoutError("timed out")
+            return (200, self.HOME, 0.1) if path == "/api/home" else (500 if path == "/api/staff" else 200, "", 0.1)
+        with redirect_stdout(io.StringIO()):
+            problems = W.warm("http://x", pager)
+        self.assertEqual(problems, ["/api/staff answered 500", "/api/push: timed out"])
+        self.assertEqual(len(seen), 9)
 
 
 if __name__ == "__main__":

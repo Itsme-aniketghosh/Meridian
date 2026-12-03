@@ -8,6 +8,7 @@ or a writer text the fact gate passes against facts read from rows. Titles and n
 the view's own fixed words ("changes in the last 90 days"), not data, so its header row isn't read.
 """
 import contextlib
+import gzip
 import hashlib
 import html
 import io
@@ -668,6 +669,35 @@ class Server(unittest.TestCase):
             for p in ("/api/home?nocache=1", "/api/home/", "//api///home", "/api/%68ome?x=1&y=2"):
                 self.assertEqual(self.get(p), first, p)
 
+    def test_a_kept_answer_does_not_wait_for_one_being_built(self):
+        first, started, release = self.get("/api/tickets"), threading.Event(), threading.Event()
+        real = V.route
+
+        def slow(b, path):
+            started.set()
+            release.wait(10)
+            return real(b, path)
+        with mock.patch.object(V, "route", side_effect=slow):
+            # a new answer, built under the lock
+            t = threading.Thread(target=self.get, args=("/api/home?repo=acme/shop",))
+            t.start()
+            self.assertTrue(started.wait(10))
+            try:
+                with urllib.request.urlopen(self.url + "/api/tickets", timeout=2) as r:  # kept: no waiting
+                    self.assertEqual(r.read().decode("utf-8"), first[2])
+            finally:
+                release.set()
+                t.join(10)
+
+    def test_gzip_when_the_browser_takes_it(self):
+        plain = self.get("/api/tickets")[2]
+        req = urllib.request.Request(self.url + "/api/tickets", headers={"Accept-Encoding": "gzip, br"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            self.assertEqual((r.headers.get("Content-Encoding"), r.headers.get("Vary")), ("gzip", "Accept-Encoding"))
+            self.assertEqual(gzip.decompress(r.read()).decode("utf-8"), plain)
+        with urllib.request.urlopen(self.url + "/api/tickets", timeout=10) as r:  # no Accept-Encoding: plain
+            self.assertIsNone(r.headers.get("Content-Encoding"))
+
     def test_one_spelling_per_request(self):
         self.assertEqual(V.canonical("//api/home/?b=1&repo=a%2Fb&symbol=s"), "/api/home?repo=a%2Fb&symbol=s")
         self.assertEqual(V.canonical("/api/owner/org%2Frepo"), "/api/owner/org%2Frepo")  # a team named org/repo
@@ -770,7 +800,8 @@ class SiteServer(unittest.TestCase):
             c.close()
 
     def test_files_with_their_types(self):
-        self.assertEqual(self.get("/assets/app.js"), (200, "text/javascript; charset=utf-8", None, "console.log(1)"))
+        self.assertEqual(self.get("/assets/app.js"), (200, "text/javascript; charset=utf-8",
+                                                      "public, max-age=31536000, immutable", "console.log(1)"))
         self.assertEqual(self.get("/logo.svg")[:2], (200, "image/svg+xml"))
         index = (200, "text/html; charset=utf-8", "no-cache", "<!doctype html><title>app</title>")
         self.assertEqual(self.get("/"), index)
