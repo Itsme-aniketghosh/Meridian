@@ -9,11 +9,11 @@
 
 Meridian joins code, git and Jira to show every call site of a dying internal API, who owns it, how risky it is, the hidden cross-team chains between tickets, and why the work stalled.
 
-[Launch video](docs/media/meridian-launch-video.mp4) · [Website](Data-Pipeline/site/) · [Deploy](Model-Deployment/DEPLOY.md) · [ML Expo demo](Model-Deployment/EXPO.md) · [Tests](TESTING.md)
+[Launch video](docs/media/meridian-launch-northwind.mp4) · [Website](Data-Pipeline/site/) · [Deploy](Model-Deployment/DEPLOY.md) · [ML Expo demo](Model-Deployment/EXPO.md) · [Tests](TESTING.md)
 
 <br />
 
-<a href="docs/media/meridian-launch-video.mp4"><img src="docs/media/meridian-launch-video-preview.gif" alt="Meridian's launch video: highlights, looping without sound" width="820" /></a>
+<a href="docs/media/meridian-launch-northwind.mp4"><img src="docs/media/meridian-launch-northwind-preview.gif" alt="Meridian's launch video: highlights, looping without sound" width="820" /></a>
 
 <sub>The highlights loop without sound. Click for the whole video, 60 s with sound.</sub>
 
