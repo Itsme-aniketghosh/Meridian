@@ -18,12 +18,20 @@ const nextIn = (s, now) => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-/* the system panel, read again every minute (the server keeps its answer 60 s); null when there is none */
+/* the system panel, read again every minute (the server keeps its answer 60 s); null when there is none. Every
+   caller (the sidebar, Retirements) shares one request a minute, and a hidden tab asks nothing */
+let shared = { at: 0, p: null };
+const readSystem = () => {
+  if (!shared.p || Date.now() - shared.at > 55e3) {
+    shared = { at: Date.now(), p: fetch("/api/system").then((r) => (r.ok ? r.json() : null)).catch(() => null) };
+  }
+  return shared.p;
+};
 export function useSystem() {
   const [sys, setSys] = useState(null);
   useEffect(() => {
     let live = true;
-    const load = () => fetch("/api/system").then((r) => (r.ok ? r.json() : null)).then((j) => live && setSys(j), () => live && setSys(null));
+    const load = () => { if (!document.hidden) readSystem().then((j) => live && setSys(j)); };
     load();
     const poll = setInterval(load, 60e3);
     return () => { live = false; clearInterval(poll); };

@@ -23,7 +23,7 @@
 .state.err b { color: var(--text); font-weight: 500; }
 .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-2); border-top-color: var(--text-2); animation: spin 600ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s !important; } }
 .empty-note { color: var(--text-3); font-size: 13px; max-width: 64ch; }
 
 /* views.py's tables */
@@ -43,7 +43,7 @@
 .c-scope { grid-template-columns: minmax(0, 1fr) 104px minmax(0, 1.3fr) 76px; }
 .c-scope .next { font-size: 12.5px; color: var(--text-2); white-space: normal; min-width: 0; }
 /* a group's label inside a list: Needs you, Moving, Done */
-.group-h { padding: 14px 12px 6px; font-size: 11px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3, var(--text-2)); }
+.group-h { padding: 14px 10px 6px; font-size: 12px; font-weight: 500; color: var(--text-3); }
 .c-scope .status { justify-self: start; }
 .content.single { grid-template-columns: minmax(0, 1fr); }
 .content.single .list-col { max-width: 1040px; }
@@ -135,8 +135,8 @@ textarea.field { width: 100%; min-height: 160px; font: 12.5px/1.55 var(--mono); 
 .retire-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* Raise a ticket: one card per missing ticket, the full text folded away */
-.tickets { display: grid; gap: 10px; }
-.ticket { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; }
+.tickets { display: grid; }
+.ticket { display: grid; gap: 10px; padding: 16px 0; border-top: 1px solid var(--line); }
 .ticket-h { display: grid; gap: 3px; }
 .ticket-h .sub { white-space: normal; }
 .ticket-body { font: 12px/1.55 var(--mono); white-space: pre-wrap; margin: 0; padding: 10px 12px; background: var(--pane); border-radius: 6px; max-height: 360px; overflow: auto; }
@@ -144,6 +144,6 @@ textarea.field { width: 100%; min-height: 160px; font: 12.5px/1.55 var(--mono); 
 .ticket-acts .btn, .ticket-acts .seg button { white-space: nowrap; }
 
 /* Check a push: pick or make up a change, check it, read the priority */
-.review { display: grid; gap: 14px; max-width: 640px; padding: 18px; border: 1px solid var(--line); border-radius: 8px; justify-items: start; }
+.review { display: grid; gap: 14px; max-width: 640px; padding: 18px 0; border-top: 1px solid var(--line); justify-items: start; }
 .review-pick { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .review-out { display: grid; gap: 8px; width: 100%; padding-top: 12px; border-top: 1px solid var(--line); }
