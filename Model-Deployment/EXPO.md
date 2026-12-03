@@ -9,7 +9,7 @@ Status, Dec 2 (code freeze): the website is live on Cloud Run, and every code st
 | Screen | What it is | Where it comes from |
 |---|---|---|
 | **The website** | The welcome (pick a role and a team), then My work, Overview, Retirements, the migration, My team, Check a push, ticket tools | `Data-Pipeline/site` (Vite + React), served by `meridian-views` on Cloud Run (`views.yml`), data from `/api/*` on the real block `c5118b019d642a9b` |
-| **The launch video** | 35 s, on loop between visitors: one API being retired, the real website following it, the logo | [`docs/media/meridian-launch-video.mp4`](../docs/media/meridian-launch-video.mp4) |
+| **The launch video** | 60 s, on loop between visitors: one API being retired at a made-up company, Northwind, the real website following each role through it, the logo | [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4) |
 | **The system, live** | Cloud Monitoring's product dashboard (the website, scoring, data, Airflow, all alerts), SLO budgets and cost per 1,000 scores, the last deploy's run summary (canary, rollback), Slack | S6 `dashboard.tf` (#171, #211), `deploy.yml`, S7 |
 | **The laptop** | The repo, a terminal for `curl /health` and the export file | — |
 
@@ -63,7 +63,7 @@ The real block has **no `blocked_by` rows**, so it can't show a team waiting on 
 
 ## The videos
 
-- **The launch video: done.** 35 s, made with HyperFrames from the website's own screens on the example data: [`docs/media/meridian-launch-video.mp4`](../docs/media/meridian-launch-video.mp4). It loops at the table and opens the repo's README.
+- **The launch video: done.** 60 s, made with HyperFrames from the website's own screens, filled with a made-up customer (Northwind), never real data: [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4). It loops at the table and opens the repo's README.
 - **The walk-through (S8): Dec 6**, 5–10 minutes, from Cloud Shell:
   1. `bootstrap.sh` on a fresh project, sped up, ending in `curl /health`.
   2. The website's three doors, as in the demo.
