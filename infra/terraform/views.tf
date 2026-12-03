@@ -6,6 +6,8 @@
 # - the block, one object at start (start.py): deploy.toml [services.views] block_object and nothing else. A get
 # - the monitor bucket's D2 reports, for the system panel (views/system.py lists reports/, so no object condition)
 # - meridian-risk's service and revisions, for the system panel's deploys (run.viewer, on that service only)
+# - the data pipeline job's last run, for the sidebar's data line (run.viewer, on that job only). It never starts the
+#   job: "Run now" is a link to the job's page in Google Cloud, where only refresh_developers (iam.tf) can run it
 
 locals {
   views = local.cfg.services.views
@@ -119,6 +121,14 @@ resource "google_storage_bucket_iam_member" "views_reads_reports" {
 resource "google_cloud_run_v2_service_iam_member" "views_reads_risk" {
   location = local.region
   name     = google_cloud_run_v2_service.risk.name
+  role     = "roles/run.viewer"
+  member   = local.sa.views
+}
+
+# The sidebar's data line: when the data pipeline job (meridian-refresh) last ran. Read only, that job only
+resource "google_cloud_run_v2_job_iam_member" "views_reads_refresh" {
+  location = local.region
+  name     = google_cloud_run_v2_job.refresh.name
   role     = "roles/run.viewer"
   member   = local.sa.views
 }

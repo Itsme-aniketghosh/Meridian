@@ -569,7 +569,10 @@ class Views(unittest.TestCase):
         # (the system panel)
         mine = {name: body for (kind, name), body in self.blocks.items()
                 if re.search(r'member\s*=\s*local\.sa(\.views|\["views"\])\n', body)}
-        self.assertEqual(set(mine), {"views_reads_block", "views_reads_reports", "views_reads_risk"})
+        # and the data pipeline job's last run (the sidebar's data line): read only, never run.invoker
+        self.assertEqual(set(mine), {"views_reads_block", "views_reads_reports", "views_reads_risk",
+                                     "views_reads_refresh"})
+        self.assertRegex(mine["views_reads_refresh"], r'role\s*=\s*"roles/run\.viewer"\n')
         self.assertTrue(self.v["block_object"].startswith("blocks/"))
         # exactly that object, as applied Nov 29: never a prefix, so no other block (real names) is readable
         self.assertIn('resource.name == \\"projects/_/buckets/${google_storage_bucket.data["block"].name}'

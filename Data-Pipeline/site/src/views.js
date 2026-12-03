@@ -2,12 +2,62 @@
 import React, { useState, useEffect } from "react";
 import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC } from "./lib.js";
 import { BuildPush } from "./build.js";
+import { useSystem } from "./pipeline.js";
 
 const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : null}</div>${children}</div>`;
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
 
 const STATUS_WORD = { STALLED: "Stalled", blocked: "Blocked", moving: "Moving", done: "Done" };
 /* ---------- Retirements (staff engineer): every retiring API, and the cross-team work it hides ---------- */
+/* Retire an API: a lead asks for an API their company is retiring to be tracked. The website writes nothing: the form
+   opens a GitHub issue with the line to add to Data-Pipeline/meridian.toml, so GitHub signs the person in and a
+   teammate reviews it. Once it's merged, the next full pipeline run finds the call sites; the site shows them once that
+   run's data is deployed. It names the API and the repository, never a person */
+const IDENT = /^[A-Za-z_]\w*$/, DOTTED = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/;
+function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
+  const [f, setF] = useState({ repo: "", name: "", module: "", replacement: "", due: "" });
+  const [why, setWhy] = useState(""), [sent, setSent] = useState(null);
+  const repo = f.repo || repos[0] || "";   // the repositories can arrive after the form opens
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const F = (k, l, props) => html`<label htmlFor=${"rt-" + k}>${l}<input id=${"rt-" + k} class="field" value=${f[k]} onInput=${set(k)} ...${props} /></label>`;
+  const v = Object.fromEntries(Object.entries({ ...f, repo }).map(([k, x]) => [k, x.trim()]));
+  const line = `{ name = "${v.name}", module = "${v.module}" }`;
+  const submit = (e) => {
+    e.preventDefault();
+    const have = all.find((r) => r.repo === v.repo && r.symbol === v.name);
+    if (have) { setWhy(`Already tracked: ${v.name} in ${v.repo} is selected in the list below.`); return onTracked(have); }
+    if (!IDENT.test(v.name)) return setWhy("The API name is one Python name, like url or ugettext.");
+    if (!DOTTED.test(v.module)) return setWhy("The module is a dotted Python path, like django.conf.urls.");
+    if (v.replacement && !DOTTED.test(v.replacement)) return setWhy("The replacement is a dotted Python path, like django.urls.re_path.");
+    const body = [
+      `Please track this API in Meridian.`, ``,
+      `- Repository: ${v.repo}`, `- API: \`${v.name}\` from \`${v.module}\``,
+      v.replacement ? `- Replacement: \`${v.replacement}\`` : null, v.due ? `- Removal date: ${v.due}` : null, ``,
+      `Add to the \`symbols\` of the dataset that collects ${v.repo} in \`Data-Pipeline/meridian.toml\`:`, ``,
+      "```toml", line, "```", ``,
+      `Once this is merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`,
+    ].filter((x) => x !== null).join("\n");
+    const url = `${newIssue}?${new URLSearchParams({ title: `Retire ${v.module}.${v.name} in ${v.repo}`, body })}`;
+    setWhy(""); setSent(url);
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+  return html`<form id="retire-form" class="retire" onSubmit=${submit} aria-labelledby="retire-h">
+    <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>This opens a GitHub issue with the line to add to Meridian's config.
+      When it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.</p></div>
+    <div class="retire-f">
+      <label htmlFor="rt-repo">Repository<select id="rt-repo" class="field" required autoFocus value=${repo} onChange=${set("repo")}>
+        ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>
+      ${F("name", "API name", { required: true, placeholder: "url", spellCheck: false })}
+      ${F("module", "Module", { required: true, placeholder: "django.conf.urls", spellCheck: false })}
+      ${F("replacement", "Replacement (optional)", { placeholder: "django.urls.re_path", spellCheck: false })}
+      ${F("due", "Removal date (optional)", { type: "date" })}
+    </div>
+    ${why ? html`<div class="state err" role="alert">${why}</div>` : null}
+    ${sent ? html`<p class="sub" role="status" style=${{ whiteSpace: "normal" }}>The issue opened in a new tab: submit it there. If it didn't open, <a href=${sent} target="_blank" rel="noopener noreferrer">open it here</a>.</p>` : null}
+    <div class="retire-acts"><button class="btn" type="submit">Open the GitHub issue ↗</button>
+      <button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button></div>
+  </form>`;
+}
 export function Retirements({ go, params }) {
   const { data: sc, error, loading } = useApi("/api/scopes");
   const RANK = { STALLED: 0, blocked: 1, moving: 2, done: 3 };   // stalled first, then the most call sites (the API's order)
@@ -21,15 +71,21 @@ export function Retirements({ go, params }) {
   const m = rows[Math.min(i, rows.length - 1)];
   const open = (idx) => rows[idx] && go("owner", { symbol: rows[idx].symbol, repo: rows[idx].repo });
   useListKeys(rows.length, setI, open, i);
+  const sys = useSystem(), home = useApi("/api/home"), [adding, setAdding] = useState(false);
+  const newIssue = sys && sys.links && sys.links.new_issue;
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const total = all.reduce((a, r) => a + r["call sites"], 0), stalled = all.filter((r) => r.status === "STALLED").length;
+  const repos = [...new Set([...all.map((r) => r.repo), ...((home.data && home.data.links) || []).map(([, href]) => new URLSearchParams(href.split("?")[1] || "").get("repo"))])].filter(Boolean);
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${sc.meta} />
       <${Head} title="Retirements" sub="Every API being retired, how much code still calls it, and whether anyone is moving it. Pick one to see what to do next.">
         <div class="figures"><${Fig} v=${n(all.length)} l=${all.length === 1 ? "API being retired" : "APIs being retired"} /><${Fig} v=${n(total)} l="calls left to change" />
-          <${Fig} v=${`${n(stalled)} of ${n(all.length)}`} l="stalled: calls left, no recent change" /></div></${Head}>
+          <${Fig} v=${`${n(stalled)} of ${n(all.length)}`} l="stalled: calls left, no recent change" />
+          ${newIssue ? html`<button class="btn" style=${{ alignSelf: "center" }} aria-expanded=${adding} aria-controls="retire-form" onClick=${() => setAdding(!adding)}>Retire an API</button>` : null}</div></${Head}>
+      ${adding && newIssue ? html`<${RetireForm} repos=${repos} all=${all} newIssue=${newIssue} onCancel=${() => setAdding(false)}
+        onTracked=${(r) => { setOnly(""); setQ(""); setI(all.indexOf(r)); }} />` : null}
       <div class="filters"><input class="field" type="search" placeholder="Find an API or repository" aria-label="Find an API or repository" value=${q}
           onInput=${(e) => { setQ(e.target.value); setI(0); }} onKeyDown=${(e) => e.key === "Escape" && (setQ(""), setI(0))} />
         ${kinds.length > 1 ? html`<div class="seg" role="group" aria-label="Status">${[["", "All", all.length], ...kinds.map((k) => [k, STATUS_WORD[k], all.filter((r) => r.status === k).length])].map(([k, l, c]) =>

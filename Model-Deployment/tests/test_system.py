@@ -13,6 +13,10 @@ RUN = (f"https://run.googleapis.com/v2/projects/{CFG['gcp']['project']}/location
        f"/services/{CFG['services']['risk']['name']}")
 GCS = f"https://storage.googleapis.com/storage/v1/b/{CFG['buckets']['monitor']}/o"
 URI = "https://meridian-risk-x.a.run.app"
+JOB = S.job_url(CFG)
+DONE = {"latestCreatedExecution": {"name": "e1", "createTime": "2026-12-03T03:00:05Z",
+                                   "completionTime": "2026-12-03T03:06:20Z", "completionStatus": "EXECUTION_SUCCEEDED"},
+        "creator": "someone@example.com"}
 
 SERVICE = {  # Cloud Run v2's service, as it answers: it names who made and last changed it
     "name": "projects/p/locations/r/services/meridian-risk", "uri": URI,
@@ -57,7 +61,7 @@ def fake(answers):
 def answers(**over):
     a = {RUN + "/revisions": REVISIONS, RUN: SERVICE, URI + "/health": {"ok": True, "model": {"version": "85b4684",
                                                                                               "md5": "2a0c"}},
-         GCS + "?prefix=reports/": LISTING, GCS + "/reports%2F": D2}
+         GCS + "?prefix=reports/": LISTING, GCS + "/reports%2F": D2, JOB: DONE}
     a.update(over)
     return a
 
@@ -115,6 +119,40 @@ class Build(unittest.TestCase):
         text = json.dumps(out)
         self.assertNotIn(CFG["buckets"]["monitor"], text)
         self.assertNotIn("403", text)
+
+
+class Pipeline(unittest.TestCase):
+    """The sidebar's data line: the job's last run, its schedule, and the two actions, both links that sign in."""
+    def test_the_last_run(self):
+        self.assertEqual(S.build(CFG, get=fake(answers()))["refresh"],
+                         {"started": "2026-12-03T03:00:05Z", "ended": "2026-12-03T03:06:20Z", "running": False,
+                          "outcome": "succeeded"})
+
+    def test_one_running(self):
+        running = {"latestCreatedExecution": {"createTime": "2026-12-03T03:00:05Z"}}
+        out = S.build(CFG, get=fake(answers(**{JOB: running})))
+        self.assertEqual((out["refresh"]["running"], out["refresh"]["ended"]), (True, None))
+
+    def test_never_run(self):
+        self.assertEqual(S.build(CFG, get=fake(answers(**{JOB: {}})))["refresh"],
+                         {"started": None, "ended": None, "running": False, "outcome": None})
+
+    def test_the_job_down_hides_only_the_line(self):
+        with redirect_stderr(io.StringIO()):
+            out = S.build(CFG, get=fake(answers(**{JOB: PermissionError("403 run.jobs.get")})))
+        self.assertEqual(out["errors"], {"refresh": "unavailable"})
+        self.assertNotIn("refresh", out)
+        self.assertEqual(len(out["deploys"]), 3)
+
+    def test_the_actions_are_links(self):
+        out = S.build(CFG, get=fake(answers()))
+        self.assertEqual(out["links"]["new_issue"], f"https://github.com/{CFG['github']['repository']}/issues/new")
+        self.assertTrue(out["links"]["run_refresh"].startswith("https://console.cloud.google.com/run/jobs/details/"))
+        self.assertIn(CFG["jobs"]["refresh"]["name"], out["links"]["run_refresh"])
+        self.assertEqual(out["schedule"]["cron"], CFG["schedule"]["cron"])
+
+    def test_nothing_writes(self):
+        self.assertEqual(set(S.ROUTES), {"/api/system"})
 
 
 class Token(unittest.TestCase):
