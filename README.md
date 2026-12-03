@@ -2,9 +2,9 @@
 
 Meridian joins code, git and Jira to show every call site of a dying internal API, who owns it, how risky it is, the hidden cross-team chains between tickets, and why the work stalled.
 
-[![Meridian in 33 seconds: play the launch video](docs/media/meridian-intro.jpg)](docs/media/meridian-intro.mp4)
+[![Meridian's launch video: highlights, looping without sound](docs/media/meridian-intro.gif)](docs/media/meridian-intro.mp4)
 
-The launch video (35 s): click the picture to open it.
+The launch video's highlights loop above without sound. Watch the whole video, 35 s with sound: [docs/media/meridian-intro.mp4](docs/media/meridian-intro.mp4).
 
 What we hold to:
 
