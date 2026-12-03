@@ -3,7 +3,13 @@
     the model in production   meridian-risk's own /health: the version and md5 it serves
     the deploys               meridian-risk's revisions: when, the champion (c-) or planted test (p-) tag, traffic now
     drift and retrain         the last D2 reports in the monitor bucket: retrain or not, and why
-    links                     Cloud Monitoring's dashboards, the risk service
+    links                     Cloud Monitoring's dashboards, the risk service, the data pipeline job's page in Google
+                              Cloud (its "Run now": Google's sign-in, and only people with run.developer on the job, S4)
+                              and a new issue in this repository (the website's "Retire an API": GitHub's sign-in)
+    refresh                   the data pipeline job (meridian-refresh): when its last run started and ended, whether one
+                              runs now, and the nightly schedule (deploy.toml [schedule])
+
+The website never writes: both actions are links to a place that signs the person in and checks their access.
 
 Read live from GCP with the service's own token (the metadata server; the standard library only, the token kept
 until a minute before it expires), and kept for TTL_S, so a crowd at the expo costs a few API calls a minute. Each
@@ -32,7 +38,8 @@ if str(HERE) not in sys.path:
 import deploy_config  # noqa: E402
 
 TTL_S = 60
-TIMEOUT_S = 4      # per call; a refresh makes at most 5 (token, service, revisions, /health, the listing) + reports
+TIMEOUT_S = 4      # per call; a refresh makes at most 6 (token, service, revisions, /health, the job, the listing)
+#                    and the reports
 N_REPORTS = 5
 N_DEPLOYS = 8
 TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
@@ -106,6 +113,19 @@ def deploys(service, revisions):
     return out[:N_DEPLOYS]
 
 
+def last_run(job):
+    """The job's latest execution as the website shows it: started, ended (None while it runs), how it ended."""
+    e = job.get("latestCreatedExecution") or {}
+    return {"started": e.get("createTime"), "ended": e.get("completionTime"),
+            "running": bool(e) and not e.get("completionTime"),
+            "outcome": (e.get("completionStatus") or "").replace("EXECUTION_", "").lower() or None}
+
+
+def job_url(cfg):
+    return (f"https://run.googleapis.com/v2/projects/{cfg['gcp']['project']}/locations/{cfg['gcp']['region']}"
+            f"/jobs/{cfg['jobs']['refresh']['name']}")
+
+
 def newest_reports(listing):
     """The newest N_REPORTS D2 report objects under reports/ (by when each was written)."""
     items = [o for o in listing.get("items", ()) if o.get("name", "").endswith(".json")]
@@ -119,7 +139,11 @@ def build(cfg, get=get_json):
     p, region = cfg["gcp"]["project"], cfg["gcp"]["region"]
     risk_name = cfg["services"]["risk"]["name"]
     out = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "errors": {},
-           "links": {"monitoring": f"https://console.cloud.google.com/monitoring/dashboards?project={p}"}}
+           "links": {"monitoring": f"https://console.cloud.google.com/monitoring/dashboards?project={p}",
+                     "run_refresh": "https://console.cloud.google.com/run/jobs/details/"
+                                    f"{region}/{cfg['jobs']['refresh']['name']}/executions?project={p}",
+                     "new_issue": f"https://github.com/{cfg['github']['repository']}/issues/new"},
+           "schedule": {k: cfg["schedule"][k] for k in ("cron", "time_zone", "paused")}}
     run = f"https://run.googleapis.com/v2/projects/{p}/locations/{region}/services/{risk_name}"
     service = None
     try:
@@ -135,6 +159,10 @@ def build(cfg, get=get_json):
         out["model"] = {k: (health.get("model") or {}).get(k) for k in ("version", "md5")}
     except Exception as e:
         failed(out, "model", e)
+    try:
+        out["refresh"] = last_run(get(job_url(cfg)))
+    except Exception as e:
+        failed(out, "refresh", e)
     bucket = cfg["buckets"]["monitor"]
     gcs = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"
     try:

@@ -1,0 +1,78 @@
+# Retire an API, from the website to a config change for a teammate to approve. The website's Retirements page
+# (Retire an API, leads only) opens an issue whose body carries the request in a hidden comment. This reads it
+# (Data-Pipeline/meridian/retire_request.py: every field checked, the one symbol added to the dataset that collects the
+# repository in meridian.toml) and opens a PR that closes the issue. Nothing reaches the pipeline before a teammate
+# merges it. Once merged, the next full pipeline run finds the call sites; the website shows them once that run's
+# data is deployed.
+#
+# Only an issue from the repository's owner, a member or a collaborator: anyone else's gets no reply. The issue's
+# text reaches the script through an environment variable, never inside a command. An edited issue updates its PR.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests" (Settings > Actions >
+# General). A PR opened with this workflow's token starts no other workflow, so CI runs once someone pushes to it or
+# re-runs it; the change is one line of meridian.toml, checked here by parsing the whole file.
+name: retire
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: retire-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  config-pr:
+    if: >-
+      contains(github.event.issue.body, '<!-- meridian-retire ') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      ISSUE_BODY: ${{ github.event.issue.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Add the API to meridian.toml
+        id: add
+        working-directory: Data-Pipeline
+        run: python -m meridian.retire_request --config meridian.toml
+
+      - name: Say why not
+        if: steps.add.outputs.refused
+        env:
+          WHY: ${{ steps.add.outputs.refused }}
+        run: |
+          gh issue comment "$ISSUE" --body "Meridian couldn't turn this into a config change: $WHY"
+
+      - name: Open or update the PR
+        if: steps.add.outputs.dataset
+        env:
+          TITLE: ${{ steps.add.outputs.title }}
+          BODY: ${{ steps.add.outputs.body }}
+        run: |
+          branch="retire/issue-$ISSUE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -am "$TITLE (#$ISSUE)"
+          git push -q --force origin "$branch"
+          pr=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url')
+          if [ -z "$pr" ]; then
+            pr=$(gh pr create --base main --head "$branch" --title "$TITLE" --body-file "$BODY")
+            gh issue comment "$ISSUE" --body "The config change is ready for a teammate to approve: $pr"
+          fi
+          echo "PR: $pr" >> "$GITHUB_STEP_SUMMARY"

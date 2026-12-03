@@ -50,7 +50,7 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 
 **The job:** your platform team is retiring an internal API, say `url()` from `django.conf.urls`. A dozen teams still call it, nobody knows who's stuck or why, and the removal date is in March. Without Meridian that's a spreadsheet, a Slack thread and a lot of chasing. With it, everyone works from one website:
 
-1. **The platform team adds it once.** The API goes into Meridian's config (`meridian.toml`, the dataset's `symbols`), and the next pipeline run finds every call site, by team.
+1. **A lead asks for it, a teammate approves it.** On Retirements, **Retire an API** (Tech lead and Migration lead only) opens a GitHub issue. Meridian replies on it with a pull request that adds the API to its config (`meridian.toml`, the dataset's `symbols`; `.github/workflows/retire.yml`). Once a teammate merges it, the next full pipeline run finds every call site, by team, and the site shows it when that run's data is deployed. Nobody edits the config by hand.
 2. **The migration lead sees who's stuck.** Retirements lists it, stalled first, and says in one sentence where it stands: "247 calls in 28 files. Nobody has changed them since Dec 2019. No ticket covers them yet." Under it, **What to do next** (draft the ticket, start with the busiest file, open the migration) and **Why it's stuck** in plain words, each with what to do about it. In the migration, setting the removal date answers *will we make it?*: "Won't make it at this pace: it needs 21 a week."
 3. **They chase the right team with the right message.** **Copy note for the team** gives a message about the stuck team's real problem. In Ticket tools they edit the missing ticket, switch it to Jira and paste it in. Meridian never files or sends anything itself.
 4. **The team's tech lead plans the work.** My work → *Needs you* opens the team's checklist (My team): every file, a one-line swap for each, and a ticket draft. Untick what isn't this sprint, and the draft and swaps follow.
@@ -60,7 +60,7 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 
 ## The website, page by page
 
-The website is read-only: it reads the code, the git history and the tickets, and never writes to them. On the welcome screen you pick a role (Tech lead, Senior engineer, Intern or Migration lead) and a team. The sidebar then shows only that role's pages.
+The website is read-only: it reads the code, the git history and the tickets, and never writes to them. Its two actions, for the lead roles only, are links to places that sign you in: Retire an API opens a GitHub issue, and **Run now** (the sidebar's data pipeline line: last run, next nightly run) opens the pipeline job in Google Cloud, where only the people allowed to run it can. On the welcome screen you pick a role (Tech lead, Senior engineer, Intern or Migration lead) and a team. The sidebar then shows only that role's pages.
 
 | Page | For | What you get | What you can do there |
 |---|---|---|---|
