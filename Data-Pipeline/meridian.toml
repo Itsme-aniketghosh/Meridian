@@ -32,7 +32,7 @@ answer_key = { edit_lines = 265, alias_calls = 542, outside_py = 2 }
 # Rachna freezes the 4 replacements' refs with the answer keys (Day 4).
 owner_mode = "repo"
 tracker = "none"
-symbols = [{ name = "url", module = "django.conf.urls" }]
+symbols = [{ name = "url", module = "django.conf.urls" }, { name = "meridian_test_probe", module = "django.conf.urls" }]
 repos = [
   { repo = "django-oscar/django-oscar",               ref = "10dce286b^1" },
   { repo = "wagtail/wagtail",                         ref = "4076b9ef5e^1" },
