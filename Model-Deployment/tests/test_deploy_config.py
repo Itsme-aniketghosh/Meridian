@@ -583,6 +583,34 @@ class Views(unittest.TestCase):
         for body in mine.values():   # never the cache bucket (names, emails)
             self.assertNotIn('data["cache"]', body)
 
+    def test_only_the_two_services_are_public_and_only_to_call_them(self):
+        # allUsers may call the website and meridian-risk (run.invoker), nothing more: no public bucket, no public
+        # read of a service's settings, never allAuthenticatedUsers
+        public = {(kind, name): body for (kind, name), body in self.blocks.items()
+                  if re.search(r'"all(Users|AuthenticatedUsers)"', body)}
+        self.assertEqual(set(public), {("google_cloud_run_v2_service_iam_member", "views_public"),
+                                       ("google_cloud_run_v2_service_iam_member", "public")})
+        for body in public.values():
+            self.assertRegex(body, r'role\s*=\s*"roles/run\.invoker"\n')
+            self.assertRegex(body, r'member\s*=\s*"allUsers"\n')
+        # ingress stays open only because there is no load balancer in front (Cloud Armor would need one)
+        self.assertRegex(self.block("views.tf", "google_cloud_run_v2_service", "views"),
+                         r'ingress\s*=\s*"INGRESS_TRAFFIC_ALL"\n')
+
+    def test_no_secret_reaches_the_website(self):
+        # the public site holds no secret: none in its env, no secret volume, no grant on a secret to its account
+        body = self.block("views.tf", "google_cloud_run_v2_service", "views")
+        for word in ("secret", "volumes", "volume_mounts"):
+            self.assertNotIn(word, body)
+        for (kind, _), grant in self.blocks.items():
+            if kind.startswith("google_secret_manager"):
+                self.assertNotRegex(grant, r"local\.sa(\.views|\[\"views\"\])")
+
+    def test_the_website_runs_as_a_user_not_root(self):
+        users = [x for x in (DEPLOY / "views" / "Dockerfile").read_text().splitlines() if x.startswith("USER ")]
+        self.assertEqual(len(users), 1)
+        self.assertNotIn(users[0].split()[1], ("root", "0"))
+
     def test_one_switch_keeps_both_services_warm_without_a_new_revision(self):
         # EXPO.md: one warm instance of each from the evening of Dec 7 to Dec 8, 2 PM. Service-level, outside the
         # template: a template change makes a revision that deploys never send traffic to, so it would warm nothing

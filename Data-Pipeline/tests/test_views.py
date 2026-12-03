@@ -960,3 +960,95 @@ class Extra(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecurityHeaders(unittest.TestCase):
+    """Every answer, errors included, carries the security headers; the CSP lets the site's own scripts run."""
+
+    SCRIPT = "\n  document.documentElement.dataset.theme = 'dark';\n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        site = Path(cls.tmp.name) / "site"
+        site.mkdir()
+        (site / "index.html").write_text(f"<!doctype html><script>{cls.SCRIPT}</script>"
+                                         '<script type="module" src="/assets/app.js"></script>', encoding="utf-8")
+        cls.db, run_id = V.fixture_db()
+        cls.srv = V.serve(V.Block(cls.db, CFG, run_id, fixture=True), 0, site)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.db.close()
+        cls.tmp.cleanup()
+
+    def ask(self, method, p):
+        import http.client
+        c = http.client.HTTPConnection(*self.srv.server_address, timeout=10)
+        try:
+            c.request(method, p, body=b"x" if method == "POST" else None)
+            r = c.getresponse()
+            return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read().decode("utf-8")
+        finally:
+            c.close()
+
+    def csp(self, headers):
+        return dict((d.split(" ", 1) + [""])[:2] for d in headers["content-security-policy"].split("; "))
+
+    def test_on_every_answer(self):
+        for method, p, code in (("GET", "/", 200), ("GET", "/api/home", 200), ("GET", "/api/nope", 404),
+                                ("GET", "/..%2fx", 403), ("POST", "/api/home", 501), ("HEAD", "/", 501),
+                                ("OPTIONS", "/api/home", 501), ("DELETE", "/", 501)):
+            status, headers, _ = self.ask(method, p)
+            self.assertEqual(status, code, (method, p))
+            for k, v in V.SECURITY_HEADERS.items():
+                self.assertEqual(headers.get(k.lower()), v, (method, p, k))
+            self.assertIn("frame-ancestors 'none'", headers["content-security-policy"], (method, p))
+            self.assertNotIn("access-control-allow-origin", headers, (method, p))   # no CORS: no other site reads it
+
+    def test_the_inline_script_runs_by_its_hash_and_nothing_else_inline(self):
+        import base64
+        want = base64.b64encode(hashlib.sha256(self.SCRIPT.encode()).digest()).decode()
+        script = self.csp(self.ask("GET", "/")[1])["script-src"].split()
+        self.assertEqual(script, ["'self'", f"'sha256-{want}'"])
+        self.assertNotIn("'unsafe-inline'", script)
+        self.assertNotIn("'unsafe-eval'", script)
+
+    def test_errors_are_plain_text_and_name_no_python(self):
+        for method in ("POST", "PUT", "OPTIONS"):
+            status, headers, body = self.ask(method, "/api/home")
+            self.assertEqual((status, headers["content-type"]), (501, "text/plain; charset=utf-8"))
+            self.assertNotIn("<", body)
+            self.assertEqual(headers["server"], "meridian")
+        self.assertEqual(self.ask("GET", "/api/home")[1]["server"], "meridian")
+
+    def test_report_only_switch(self):
+        h = V.security_headers(report_only=True)
+        self.assertIn("Content-Security-Policy-Report-Only", h)
+        self.assertNotIn("Content-Security-Policy", h)
+        with mock.patch.dict(os.environ, {"MERIDIAN_CSP_REPORT_ONLY": ""}):
+            self.assertIn("Content-Security-Policy", V.security_headers())
+
+    def test_the_real_site_loads_only_what_the_csp_allows(self):
+        """Data-Pipeline/site/index.html: its inline scripts get their hash, and every other origin it loads from
+        is in the CSP. A new font host or script CDN fails here, not in a visitor's browser."""
+        site = Path(__file__).resolve().parents[1] / "site"
+        page = (site / "index.html").read_text(encoding="utf-8")
+        csp = self.csp({"content-security-policy": V.security_headers(site)["Content-Security-Policy"]})
+        for s in re.findall(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", page, re.S):
+            self.assertIn(V.inline_script_hashes(f"<script>{s}</script>")[0], csp["script-src"])
+        for tag in re.findall(r"<(?:link|script)\b[^>]*>", page):
+            m = re.search(r'(?:href|src)="(https?://[^/"]+)', tag)
+            if not m or 'rel="preconnect"' in tag:
+                continue
+            where = "style-src" if 'rel="stylesheet"' in tag else "script-src"
+            self.assertIn(m.group(1), csp[where].split(), tag)
+        # Score it calls the risk service, a Cloud Run URL (views.yml builds the site with it)
+        self.assertIn("https://*.run.app", csp["connect-src"].split())
+        # the site's code reaches no other host by fetch: only its own /api and the risk service
+        for js in (site / "src").glob("*.js"):
+            for call in re.findall(r"fetch\(([^,)]*)", js.read_text(encoding="utf-8")):
+                self.assertNotRegex(call, r"https?://", (js.name, call))

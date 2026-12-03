@@ -38,11 +38,14 @@ One block is one SQLite connection, and A.point() aims its temp tables at one (r
 server answers one request at a time (a lock): parallel requests would re-aim each other's queries.
 """
 import argparse
+import base64
 import hashlib
 import html
 import http.server
 import importlib
 import json
+import os
+import re
 from collections import Counter
 import sqlite3
 import sys
@@ -774,14 +777,75 @@ def static(site, path):
     return 200, target.read_bytes(), TYPES.get(target.suffix.lower(), "application/octet-stream"), extra
 
 
+# Security headers on every answer, errors included. The CSP allows what the site loads and nothing else: its own
+# files, Google Fonts (index.html), data: images (landing.css), the risk service for Score it (lib.js RISK, a
+# *.run.app URL) and index.html's inline theme script by its hash, taken from the served file at start, so an edit
+# to that script can't break the page. Inline styles stay allowed: the server-rendered pages and index.html use a
+# <style> block. No upgrade-insecure-requests: a local run is plain http. MERIDIAN_CSP_REPORT_ONLY=1 sends the CSP
+# as report-only, a way back without a code change if a browser blocks something the tests missed.
+CSP = {
+    "default-src": ["'self'"],
+    "script-src": ["'self'"],
+    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+    "font-src": ["'self'", "https://fonts.gstatic.com"],
+    "img-src": ["'self'", "data:", "blob:"],
+    "connect-src": ["'self'", "https://*.run.app"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"],
+}
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000",   # Cloud Run is HTTPS only; browsers ignore it on local http
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+_INLINE_SCRIPT = re.compile(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script\s*>", re.S | re.I)
+
+
+def inline_script_hashes(page):
+    """The CSP source for each inline <script> in an HTML page: 'sha256-...' of its exact text."""
+    return [f"'sha256-{base64.b64encode(hashlib.sha256(s.encode('utf-8')).digest()).decode()}'"
+            for s in _INLINE_SCRIPT.findall(page)]
+
+
+def security_headers(site=None, report_only=None):
+    """The headers every answer carries. site: the website's folder, whose index.html's inline scripts the CSP lets
+    run by hash."""
+    index = Path(site) / "index.html" if site else None
+    scripts = inline_script_hashes(index.read_text(encoding="utf-8")) if index and index.is_file() else []
+    csp = dict(CSP, **{"script-src": CSP["script-src"] + scripts})
+    if report_only is None:
+        report_only = os.environ.get("MERIDIAN_CSP_REPORT_ONLY") == "1"
+    name = "Content-Security-Policy-Report-Only" if report_only else "Content-Security-Policy"
+    return {**SECURITY_HEADERS, name: "; ".join(f"{k} {' '.join(v)}" for k, v in csp.items())}
+
+
 def serve(b, port, site=None, host="127.0.0.1", extra=None):
     """site: a folder to serve the website from for every path but /api (None: the server-rendered pages).
     extra: {path: function() -> dict}, JSON answers that don't read the block (no lock, not kept here): the
     deployment's system panel (Model-Deployment/views/system.py, through --extra)."""
     extra = extra or {}
     site = Path(site).resolve() if site else None
+    secure = security_headers(site)
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        # Errors the standard library answers itself (a POST or HEAD is 501, a malformed request 400): plain text,
+        # no HTML page, and the Server header names no Python version
+        error_message_format = "%(code)d %(explain)s\n"
+        error_content_type = "text/plain; charset=utf-8"
+
+        def version_string(self):
+            return "meridian"
+
+        def end_headers(self):  # every answer, the standard library's errors included
+            for k, v in secure.items():
+                self.send_header(k, v)
+            super().end_headers()
+
         def reply(self, code, body, kind, headers):
             data = body.encode("utf-8") if isinstance(body, str) else body
             self.send_response(code)
