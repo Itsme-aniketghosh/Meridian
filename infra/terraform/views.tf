@@ -132,6 +132,20 @@ resource "google_cloud_run_v2_job_iam_member" "views_reads_refresh" {
   member   = local.sa.views
 }
 
+# "Retire an API" (views/system.py POST /api/retire): create a request under requests/retire/ in the monitor bucket.
+# Create only (objectCreator can't overwrite or delete), that folder only; reading them is views_reads_reports' grant
+resource "google_storage_bucket_iam_member" "views_writes_requests" {
+  bucket = google_storage_bucket.data["monitor"].name
+  role   = "roles/storage.objectCreator"
+  member = local.sa.views
+
+  condition {
+    title       = "requests/retire/ only"
+    description = "the website's requests to track an API"
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.data["monitor"].name}/objects/requests/retire/\")"
+  }
+}
+
 resource "google_cloud_run_v2_job_iam_member" "views_runs_refresh" {
   location = local.region
   name     = google_cloud_run_v2_job.refresh.name

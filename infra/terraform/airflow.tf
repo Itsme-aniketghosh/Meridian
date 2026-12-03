@@ -109,6 +109,20 @@ resource "google_storage_bucket_iam_member" "airflow_publishes_product" {
   }
 }
 
+# The website's "Retire an API" requests (requests/retire/ in the monitor bucket): read, so meridian.status pulls them
+# before each update and the next run tracks the API. Read only, that folder only
+resource "google_storage_bucket_iam_member" "airflow_reads_requests" {
+  bucket = google_storage_bucket.data["monitor"].name
+  role   = "roles/storage.objectViewer"
+  member = local.sa.airflow
+
+  condition {
+    title       = "requests/retire/ only"
+    description = "the website's requests to track an API, nothing else in the bucket"
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.data["monitor"].name}/objects/requests/retire/\")"
+  }
+}
+
 # ---------- the VM, its data disk, its window and snapshots ----------
 
 resource "google_compute_disk" "airflow_data" {
@@ -225,12 +239,13 @@ resource "google_compute_instance" "airflow" {
   metadata = {
     enable-oslogin = "TRUE" # SSH by IAM (airflow_users), never by keys in metadata
     startup-script = templatefile("${path.module}/airflow-startup.sh.tftpl", {
-      repository   = local.repo
-      ref          = local.airflow.ref
-      admin_secret = local.airflow.admin_password_secret
-      db_secret    = local.airflow.db_password_secret
-      slack_secret = local.cfg.secrets.slack_webhook
-      project      = local.project
+      repository      = local.repo
+      ref             = local.airflow.ref
+      admin_secret    = local.airflow.admin_password_secret
+      db_secret       = local.airflow.db_password_secret
+      slack_secret    = local.cfg.secrets.slack_webhook
+      project         = local.project
+      requests_bucket = google_storage_bucket.data["monitor"].name
     })
   }
 

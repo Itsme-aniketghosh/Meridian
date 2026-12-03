@@ -53,9 +53,10 @@ def check_fixed(cfg, name="meridian.toml"):
 
 
 def load_config(path):
+    from meridian import requests   # the website's "Retire an API" requests join the datasets' symbols
     cfg = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     check_fixed(cfg, Path(path).name)
-    return cfg
+    return requests.merge(cfg, requests.load())
 
 
 def load_settings(section, path=None):

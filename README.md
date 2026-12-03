@@ -46,6 +46,18 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 - [EXPO.md](Model-Deployment/EXPO.md): the ML Expo demo (Dec 8).
 - The website is [Data-Pipeline/site/](Data-Pipeline/site/) (React and Vite), served by `meridian-views` on Cloud Run.
 
+## How a team uses it
+
+**The job:** your platform team is retiring an internal API, say `url()` from `django.conf.urls`. A dozen teams still call it, nobody knows who's stuck or why, and the removal date is in March. Without Meridian that's a spreadsheet, a Slack thread and a lot of chasing. With it, everyone works from one website:
+
+1. **The migration lead starts tracking it.** Retirements → **Retire an API**: pick the repository, type `url` and `django.conf.urls`, set the removal date. No config file, no ticket. The next pipeline run (nightly, or **Run now** in the sidebar) finds every call site, by team.
+2. **They see who's stuck.** Retirements lists it, stalled first. The migration shows each team's status and the reasons in the order Meridian checks them: never notified, owner left, missing tests. Setting the removal date answers *will we make it?*: "Won't make it at this pace: it needs 21 a week."
+3. **They chase the right team with the right message.** **Copy note for the team** gives a message about the stuck team's real problem. In Ticket tools they edit the missing ticket, switch it to Jira and paste it in. Meridian never files or sends anything itself.
+4. **The team's tech lead plans the work.** My work → *Needs you* opens the team's checklist (My team): every file, a one-line swap for each, and a ticket draft. Untick what isn't this sprint, and the draft and swaps follow.
+5. **An engineer does it.** My work → **An afternoon**: the files that fit. Before merging, Check a push scores how carefully it needs reviewing, and the nine checks flag what it touches. Nothing blocks a merge.
+6. **A new engineer gets started.** Overview: where the work is, what breaks, which files to read first, and an export for Claude Code. My work as an Intern: a few safe first changes.
+7. **Next morning the numbers move.** The nightly run sees the removed call sites, the team goes from Stalled to Moving, and the ETA updates.
+
 ## The website, page by page
 
 Everything happens on the website: nobody needs the repo, a terminal or Jira access. On the welcome screen you pick a role (Tech lead, Senior engineer, Intern or Migration lead) and a team. The sidebar then shows only that role's pages.
@@ -54,7 +66,7 @@ Everything happens on the website: nobody needs the repo, a terminal or Jira acc
 |---|---|---|---|
 | **My work** | Tech lead, Senior engineer, Intern | Your team's part of every migration. A lead sees where it's stuck and who to chase; a senior sees what to change and what's in the way; an intern gets a safe first change and what to read first | Pick **how much time you have** (an hour, an afternoon, this week) and the file list trims to fit. Open any file's checklist or a stuck migration |
 | **Overview** | Everyone but interns | A repository in five minutes: where the work is, what breaks, what to read first | **Find an area or file**, click the map, read **Start here**, hover the bug hotspots, **Export for Claude Code** (one file of facts, no names) |
-| **Retirements** | Migration lead, Tech lead | Every API being retired, stalled ones first, with each team's status and why it's stuck | **Search** APIs and repositories, filter by status, preview a migration, open it |
+| **Retirements** | Migration lead, Tech lead | Every API being retired, stalled ones first, with each team's status and why it's stuck | **Retire an API** to start tracking a new one (no config file). **Search** APIs and repositories, filter by status, preview a migration, open it |
 | **The migration** | Opened from Retirements | Which team holds the date, and why, in the order Meridian checks the reasons | Set a **removal date** to see *On time*, *Late by N weeks* or *Won't make it at this pace*, and what each team needs a week. **Copy a note** for the team that's stuck |
 | **My team** | Opened from a migration | Your team's checklist for one API: the files, a one-line swap for each, a ticket ready to paste | **Untick files** you're not doing now: the ticket draft and the swaps follow. Copy the swaps and the draft |
 | **Ticket tools** | Tech lead, Migration lead | The tickets your tracker is missing, written from the code, and rewrites of vague ones | **Edit** a draft, switch it to **Jira, Slack or plain text**, copy it. Meridian never files or sends anything |

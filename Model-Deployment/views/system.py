@@ -7,6 +7,11 @@
     refresh                   the data pipeline's job (meridian-refresh): when its last run started and ended, and
                               whether one is running now
 
+POST /api/retire asks Meridian to track an API (the Retirements page's "Retire an API"): one small JSON object per
+request under requests/retire/ in the monitor bucket, every field checked here, no person stored. GET /api/requests
+lists them for the page. The data pipeline pulls them (meridian.requests) and tracks them on its next run: nobody
+edits meridian.toml.
+
 POST /api/update starts that job, the website's "Run now" button: at most one run at a time, and none within
 COOLDOWN_S of the last start, so a crowd pressing it costs one run (about a cent; deploy.toml [jobs.refresh]).
 
@@ -21,13 +26,15 @@ creator's and last modifier's emails; they are never read. D2 reports hold numbe
 
 Served by views.py through --extra views.system (ROUTES); views/start.py passes it on Cloud Run.
 """
+import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -189,7 +196,7 @@ COOLDOWN_S = 3600   # one run an hour at most from the website; the nightly sche
 _run_lock = threading.Lock()
 
 
-def update(cfg=None, get=get_json, post=post_json, now=None):
+def update(body=None, cfg=None, get=get_json, post=post_json, now=None):
     """POST /api/update: start the data pipeline's job unless one runs or one started within COOLDOWN_S."""
     cfg = cfg or deploy_config.load()
     with _run_lock:   # two presses at once start one run
@@ -211,7 +218,94 @@ def update(cfg=None, get=get_json, post=post_json, now=None):
         return {"started": True}
 
 
-ROUTES = {"/api/system": system, "POST /api/update": update}
+# ---- Retire an API: requests to track one, from the website ----
+
+REQUESTS = "requests/retire/"
+MAX_REQUESTS = 50   # a public form: the list stays short enough to read, and to review by hand
+REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
+DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,19}")
+FIELDS = ("repo", "name", "module", "replacement", "due", "asked")
+
+
+def put_object(bucket, name, value):
+    url = (f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=media"
+           f"&name={quote(name, safe='')}&ifGenerationMatch=0")   # never overwrite a request
+    req = urllib.request.Request(url, data=json.dumps(value).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        return json.load(r)
+
+
+def checked(body):
+    """(the request's fields, None), or (None, a sentence saying what to fix): the page is public."""
+    body = body if isinstance(body, dict) else {}
+    want = {k: str(body.get(k) or "").strip()[:200] for k in FIELDS[:-1]}
+    if not REPO.fullmatch(want["repo"]):
+        return None, "Pick a repository."
+    if not NAME.fullmatch(want["name"]):
+        return None, "The API's name: letters, digits and _ only, like url."
+    if not DOTTED.fullmatch(want["module"]):
+        return None, "The module it lives in, like django.conf.urls."
+    if want["replacement"] and not DOTTED.fullmatch(want["replacement"]):
+        return None, "The replacement: a dotted name, like django.urls.re_path."
+    if want["due"]:
+        try:
+            date.fromisoformat(want["due"])
+        except ValueError:
+            return None, "The removal date: a date, like 2027-03-01."
+    return want, None
+
+
+_req_lock, _req_kept = threading.Lock(), {"at": 0.0, "value": None}
+
+
+def read_requests(cfg, get=get_json):
+    gcs = f"https://storage.googleapis.com/storage/v1/b/{cfg['buckets']['monitor']}/o"
+    names = [o["name"] for o in get(f"{gcs}?prefix={REQUESTS}&fields=items(name)").get("items", ())
+             if o.get("name", "").endswith(".json")]
+    rows = [get(f"{gcs}/{quote(n, safe='')}?alt=media") for n in names[:MAX_REQUESTS]]
+    rows = [{k: r.get(k) for k in FIELDS} for r in rows if isinstance(r, dict)]   # an allowlist, like the panel's
+    return sorted(rows, key=lambda r: r.get("asked") or "", reverse=True)
+
+
+def requests_list(cfg=None, get=get_json):
+    """GET /api/requests: the APIs people asked to track, newest first, kept TTL_S."""
+    with _req_lock:
+        if _req_kept["value"] is None or time.monotonic() - _req_kept["at"] > TTL_S:
+            out = {"errors": {}, "requests": []}
+            try:
+                out["requests"] = read_requests(cfg or deploy_config.load(), get)
+            except Exception as e:
+                failed(out, "requests", e)
+            _req_kept["value"], _req_kept["at"] = out, time.monotonic()
+        return _req_kept["value"]
+
+
+def retire(body=None, cfg=None, get=get_json, put=put_object, now=None):
+    """POST /api/retire: save one request to track an API, unless it's invalid, already asked, or the list is full."""
+    want, why = checked(body)
+    if why:
+        return {"saved": False, "why": why}
+    cfg = cfg or deploy_config.load()
+    with _req_lock:
+        try:
+            have = read_requests(cfg, get)
+            if any(r["repo"] == want["repo"] and r["name"] == want["name"] for r in have):
+                return {"saved": False, "why": f"{want['name']} in {want['repo']} is already requested."}
+            if len(have) >= MAX_REQUESTS:
+                return {"saved": False, "why": "The request list is full. Ask the platform team to clear it."}
+            row = {**want, "asked": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            key = hashlib.sha256(f"{want['repo']} {want['name']}".encode()).hexdigest()[:16]
+            put(cfg["buckets"]["monitor"], f"{REQUESTS}{key}.json", row)
+        except Exception as e:
+            failed({"errors": {}}, "retire", e)
+            return {"saved": False, "why": "It couldn't be saved. Try again in a few minutes."}
+        _req_kept["value"] = None   # the list shows it on the next read
+        return {"saved": True, "request": row}
+
+
+ROUTES = {"/api/system": system, "POST /api/update": update, "/api/requests": requests_list, "POST /api/retire": retire}
 
 if __name__ == "__main__":  # print the panel's JSON with your own credentials' token is not supported: Cloud Run only
     print(json.dumps(build(deploy_config.load()), indent=1) if os.environ.get("K_SERVICE") else

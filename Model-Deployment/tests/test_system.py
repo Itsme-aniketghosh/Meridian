@@ -153,6 +153,8 @@ class Kept(unittest.TestCase):
     def test_routes(self):
         self.assertIs(S.ROUTES["/api/system"], S.system)
         self.assertIs(S.ROUTES["POST /api/update"], S.update)
+        self.assertIs(S.ROUTES["POST /api/retire"], S.retire)
+        self.assertIs(S.ROUTES["/api/requests"], S.requests_list)
 
 
 class Update(unittest.TestCase):
@@ -188,6 +190,57 @@ class Update(unittest.TestCase):
         out, posts = self.run_at(RuntimeError("403 https://run.googleapis.com/secret"), "2026-12-03T05:00:00+00:00")
         self.assertEqual(out["started"], False)
         self.assertNotIn("googleapis", out["why"])
+
+
+class Retire(unittest.TestCase):
+    """POST /api/retire and GET /api/requests: the website's "Retire an API"."""
+    OK = {"repo": "apache/spark", "name": "parquetFile", "module": "pyspark.sql.context", "due": "2027-03-01"}
+
+    def save(self, body, have=()):
+        put = []
+        listing = {"items": [{"name": f"requests/retire/{k}.json"} for k in range(len(have))]}
+        rows = iter(have)
+        get = fake({GCS + "?prefix=requests/": listing, GCS + "/requests%2F": None})
+        get_rows = (lambda url, auth=True: next(rows) if "alt=media" in url else get(url))
+        with redirect_stderr(io.StringIO()):
+            out = S.retire(body, CFG, get=get_rows, put=lambda b, n, v: put.append((b, n, v)),
+                           now=datetime.fromisoformat("2026-12-03T05:00:00+00:00"))
+        return out, put
+
+    def test_a_good_request_is_saved_with_no_person(self):
+        out, put = self.save({**self.OK, "who": "someone@example.com"})
+        self.assertTrue(out["saved"])
+        (bucket, name, row), = put
+        self.assertEqual(bucket, CFG["buckets"]["monitor"])
+        self.assertRegex(name, r"^requests/retire/[0-9a-f]{16}\.json$")
+        self.assertEqual(row, {**self.OK, "replacement": "", "asked": "2026-12-03T05:00:00Z"})
+
+    def test_bad_fields_are_refused_with_a_reason(self):
+        for bad in ({"repo": "x"}, {**self.OK, "name": "a b"}, {**self.OK, "module": "a..b"},
+                    {**self.OK, "replacement": "<script>"}, {**self.OK, "due": "soon"}, "not an object"):
+            out, put = self.save(bad)
+            self.assertEqual((out["saved"], put), (False, []), bad)
+            self.assertTrue(out["why"])
+
+    def test_the_same_api_twice_is_refused(self):
+        out, put = self.save(self.OK, have=[{**self.OK, "asked": "2026-12-01T00:00:00Z"}])
+        self.assertEqual((out["saved"], put), (False, []))
+        self.assertIn("already requested", out["why"])
+
+    def test_a_storage_failure_says_nothing_internal(self):
+        with redirect_stderr(io.StringIO()):
+            out = S.retire(self.OK, CFG, get=fake({GCS: RuntimeError("403 secret-bucket")}), put=None)
+        self.assertEqual(out["saved"], False)
+        self.assertNotIn("secret", out["why"])
+
+    def test_the_list_keeps_only_request_fields_newest_first(self):
+        rows = iter([{**self.OK, "asked": "2026-12-01T00:00:00Z", "who": "x"},
+                     {**self.OK, "name": "b", "asked": "2026-12-02T00:00:00Z"}])
+        listing = {"items": [{"name": "requests/retire/1.json"}, {"name": "requests/retire/2.json"}]}
+        get = (lambda url, auth=True: listing if "prefix=" in url else next(rows))
+        got = S.read_requests(CFG, get)
+        self.assertEqual([r["name"] for r in got], ["b", "parquetFile"])
+        self.assertNotIn("who", got[1])
 
 
 if __name__ == "__main__":

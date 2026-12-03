@@ -7,6 +7,38 @@ const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${tit
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
 
 const STATUS_WORD = { STALLED: "Stalled", blocked: "Blocked", moving: "Moving", done: "Done" };
+/* a lead asks Meridian to track an API their company is retiring: it stores the API and the team's repo, never a person */
+function RetireForm({ repos, all, onTracked, onSaved, onCancel }) {
+  const [f, setF] = useState({ repo: "", name: "", module: "", replacement: "", due: "" });
+  const [busy, setBusy] = useState(false), [why, setWhy] = useState("");
+  const repo = f.repo || repos[0] || "";   // the repositories can arrive after the form opens (Home's links)
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const F = (k, l, props) => html`<label htmlFor=${"rt-" + k}>${l}<input id=${"rt-" + k} class="field" value=${f[k]} onInput=${set(k)} ...${props} /></label>`;
+  const submit = (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(Object.entries({ ...f, repo }).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));   // optional fields left out, not sent empty
+    const have = all.find((r) => r.repo === body.repo && r.symbol === body.name);
+    if (have) { setWhy(`Already tracked: ${body.name} in ${body.repo} is selected in the list below.`); return onTracked(have); }
+    setBusy(true); setWhy("");
+    fetch("/api/retire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((r) => r.json()).catch(() => ({ saved: false, why: "Meridian couldn't save the request just now. Try again in a minute." }))
+      .then((j) => { setBusy(false); j.saved ? onSaved(j.request) : setWhy(j.why || "Meridian couldn't save the request."); });
+  };
+  return html`<form id="retire-form" class="retire" onSubmit=${submit} aria-labelledby="retire-h">
+    <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>Meridian finds every call site of it, by team, on the next pipeline run.</p></div>
+    <div class="retire-f">
+      <label htmlFor="rt-repo">Repository<select id="rt-repo" class="field" required autoFocus value=${repo} onChange=${set("repo")}>
+        ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>
+      ${F("name", "API name", { required: true, placeholder: "url", spellCheck: false })}
+      ${F("module", "Module", { required: true, placeholder: "django.conf.urls", spellCheck: false })}
+      ${F("replacement", "Replacement (optional)", { placeholder: "django.urls.re_path", spellCheck: false })}
+      ${F("due", "Removal date (optional)", { type: "date" })}
+    </div>
+    ${why ? html`<div class="state err" role="alert">${why}</div>` : null}
+    <div class="acts"><button class="btn" type="submit" disabled=${busy}>${busy ? "Saving…" : "Start tracking"}</button>
+      <button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button></div>
+  </form>`;
+}
 /* ---------- Retirements (staff engineer): every retiring API, and the cross-team work it hides ---------- */
 export function Retirements({ go, params }) {
   const { data: sc, error, loading } = useApi("/api/scopes");
@@ -21,14 +53,24 @@ export function Retirements({ go, params }) {
   const m = rows[Math.min(i, rows.length - 1)];
   const open = (idx) => rows[idx] && go("owner", { symbol: rows[idx].symbol, repo: rows[idx].repo });
   useListKeys(rows.length, setI, open, i);
+  const home = useApi("/api/home");
+  const [adding, setAdding] = useState(false), [saved, setSaved] = useState(null), [reqs, setReqs] = useState(null);
+  // not lib's cached get: a new request must show at once. The sample-data server has no list (404), so it stays hidden
+  const loadReqs = () => fetch("/api/requests").then((r) => (r.ok ? r.json() : {})).then((j) => setReqs(j.requests || []), () => setReqs([]));
+  useEffect(() => { loadReqs(); }, []);
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const total = all.reduce((a, r) => a + r["call sites"], 0);
+  const repos = [...new Set([...all.map((r) => r.repo), ...((home.data && home.data.links) || []).map(([, href]) => new URLSearchParams(href.split("?")[1] || "").get("repo"))])].filter(Boolean);
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${sc.meta} />
       <${Head} title="Retirements" sub="Pick the migration that needs you first: stalled ones are on top. Open one to see which team to chase, and why.">
-        <div class="figures"><${Fig} v=${n(all.length)} l="APIs being retired" /><${Fig} v=${n(total)} l="call sites left" /></div></${Head}>
+        <div class="figures"><${Fig} v=${n(all.length)} l="APIs being retired" /><${Fig} v=${n(total)} l="call sites left" />
+          <button class="btn" style=${{ alignSelf: "center" }} aria-expanded=${adding} aria-controls="retire-form" onClick=${() => { setAdding(!adding); setSaved(null); }}>Retire an API</button></div></${Head}>
+      ${adding ? html`<${RetireForm} repos=${repos} all=${all} onCancel=${() => setAdding(false)}
+        onTracked=${(r) => { setOnly(""); setQ(""); setI(all.indexOf(r)); }} onSaved=${(r) => { setAdding(false); setSaved(r); loadReqs(); }} />` : null}
+      ${saved ? html`<p class="sub" role="status" style=${{ whiteSpace: "normal" }}>Saved: <code>${saved.name}</code> in ${saved.repo}. It appears here after the next pipeline run.</p>` : null}
       <div class="filters"><input class="field" type="search" placeholder="Find an API or repository" aria-label="Find an API or repository" value=${q}
           onInput=${(e) => { setQ(e.target.value); setI(0); }} onKeyDown=${(e) => e.key === "Escape" && (setQ(""), setI(0))} />
         ${kinds.length > 1 ? html`<div class="seg" role="group" aria-label="Status">${[["", "All", all.length], ...kinds.map((k) => [k, STATUS_WORD[k], all.filter((r) => r.status === k).length])].map(([k, l, c]) =>
@@ -41,6 +83,11 @@ export function Retirements({ go, params }) {
             <${Status} s=${r.status} since=${r["stalled teams"] ? `${n(r["stalled teams"])} of ${n(r.teams)}` : ""} />
             <span class="r">${n(r["call sites"])}</span><span class="r muted">${n(r.teams)}</span></button>`) : html`<p class="empty">${all.length ? "No API matches." : "No API being retired has call sites left."}</p>`}
         </div></div>
+      ${reqs && reqs.length ? html`<div class="section"><div class="section-h"><h2>Requested</h2><small>Asked for here; tracked from the next pipeline run</small></div>
+        <div class="list">${reqs.map((r) => html`<div class="row" key=${r.repo + r.name + r.asked} style=${{ cursor: "default", display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: "12px" }}>
+          <span style=${{ minWidth: 0 }}><span class="name"><span class="mono">${r.name}</span> <span class="muted">· ${r.repo}</span></span>
+            <span class="sub">asked ${fmt(r.asked)}${r.due ? ` · removal date ${fmt(r.due)}` : ""}</span></span>
+          <span class="status"><span class="dot wait" aria-hidden="true"></span><span class="word">Waiting for the pipeline</span></span></div>`)}</div></div>` : null}
     </div>
     <aside class="peek" aria-live="polite">${m ? html`<${StaffPeek} key=${m.repo + m.symbol} m=${m} go=${go} />` : null}</aside>
   </div>`;

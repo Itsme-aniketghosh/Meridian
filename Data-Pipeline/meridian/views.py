@@ -828,8 +828,15 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
             fn = extra.get("POST " + urlsplit(self.path).path.rstrip("/"))
             if not fn:
                 return self.reply(404, "not found", "text/plain; charset=utf-8", {})
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > 4096:  # a form's few fields: anything bigger isn't one
+                return self.reply(413, "too large", "text/plain; charset=utf-8", {"Connection": "close"})
             try:
-                code, body = 200, to_json(fn())
+                sent = json.loads(self.rfile.read(size) or b"{}")
+            except ValueError:
+                sent = None   # the action says what's wrong with it
+            try:
+                code, body = 200, to_json(fn(sent))
             except Exception:
                 log(f"POST {self.path} failed:\n{traceback.format_exc()}")
                 code, body = 500, to_json({"started": False, "why": "the server failed; its log has the traceback"})
