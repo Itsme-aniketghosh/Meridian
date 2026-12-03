@@ -15,7 +15,7 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 
 <a href="docs/media/meridian-launch-video.mp4"><img src="docs/media/meridian-launch-video-preview.gif" alt="Meridian's launch video: highlights, looping without sound" width="820" /></a>
 
-<sub>The highlights loop without sound. Click for the whole video, 35 s with sound.</sub>
+<sub>The highlights loop without sound. Click for the whole video, 60 s with sound.</sub>
 
 </div>
 
