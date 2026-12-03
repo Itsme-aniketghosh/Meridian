@@ -90,7 +90,7 @@ Everything the earlier version of this file asked of each owner is merged:
 | Dec 3 | `terraform apply` for the product dashboard (#211), and the website's uptime check (#206) if it isn't applied yet | Rochan |
 | Dec 3 | **Overdue (was Dec 2):** a teammate who didn't build it runs `bootstrap.sh` on a fresh project, and writes down every step that wasn't the login or the project id | anyone but Aniket |
 | Dec 3–5 | The report's last TODOs: one by-hand refresh run with retrain on, for the "retrain triggered" Slack message (Utkarsh); a screenshot of the dashboard's top row and of one fired alert (Rochan, Vishwa); the phase's real spend from the billing page (Rochan); the fresh-project result (whoever runs it) | as named |
-| Dec 6 | The walk-through video (above) | Aniket |
+| Dec 6 | The walk-through video (above), together: each person records the part they built | everyone |
 | Dec 7 | Submit. The rehearsal on the live URL, everyone on their part of the demo | everyone |
 | Dec 7, evening | Warm instances: `[warm] instances = 1` in `deploy.toml`, then apply. Check both `meridian-risk` and `meridian-views` answer at once | Rochan |
 | Dec 8, 2 pm | `[warm] instances = 0` again, then apply | Rochan |
