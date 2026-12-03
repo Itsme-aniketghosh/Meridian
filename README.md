@@ -2,6 +2,10 @@
 
 Meridian joins code, git and Jira to show every call site of a dying internal API, who owns it, how risky it is, the hidden cross-team chains between tickets, and why the work stalled.
 
+[![Meridian in 33 seconds: play the launch video](Data-Pipeline/site/public/meridian-intro.jpg)](Data-Pipeline/site/public/meridian-intro.mp4)
+
+The launch video (33 s, click the picture to play it). The site's welcome screen plays it too.
+
 What we hold to:
 
 - Code is the truth. Jira is the plan.
@@ -24,6 +28,19 @@ Phase 3, the deployment and the website, is in [Model-Deployment/](Model-Deploym
 - The website is [Data-Pipeline/site/](Data-Pipeline/site/) (React and Vite), served by `meridian-views` on Cloud Run. To run it locally on the example data, start the API from `Data-Pipeline/` with `python -m meridian.views --fixture --serve 8765`, then run `npx vite` in `Data-Pipeline/site/` and open http://localhost:5173.
 
 How to run the tests: [TESTING.md](TESTING.md).
+
+## Logos
+
+All in [docs/brand/](docs/brand/). The M alone goes where there is room for one small mark (the favicon, the app icon); next to the name, the M leads the wordmark at the same height.
+
+| File | Use it for |
+|---|---|
+| [meridian-wordmark-white.png](docs/brand/meridian-wordmark-white.png) | The wordmark, white on transparent: slides and posters on a dark ground |
+| [meridian-wordmark-on-black.png](docs/brand/meridian-wordmark-on-black.png) | The wordmark on black, ready to post |
+| [meridian-m.svg](docs/brand/meridian-m.svg) | The M alone |
+| [meridian-m-tile.svg](docs/brand/meridian-m-tile.svg) | The M on its dark tile: favicon and app icon |
+
+<img src="docs/brand/meridian-wordmark-on-black.png" alt="The Meridian wordmark" width="420" />
 
 | Doc | What's in it |
 |---|---|
