@@ -36,7 +36,7 @@ function href(view, params = {}) {
 }
 
 const VIEWS = {
-  work: ["My work", IC.team, MyWork], home: ["Overview", IC.home, Home], retirements: ["Retirements", IC.portfolio, Retirements], tickets: ["Ticket tools", IC.tickets, Tickets],
+  work: ["My work", IC.team, MyWork], home: ["Overview", IC.home, Home], retirements: ["Retirements", IC.portfolio, Retirements], tickets: ["Raise a ticket", IC.tickets, Tickets],
   owner: ["The migration", IC.migration, Migration], team: ["My team", IC.team, Team], push: ["Check a push", IC.push, Push],
 };
 /* Who's looking. In a company rollout, sign-in decides it: an admin assigns each person a team and a level, and they
@@ -47,7 +47,7 @@ const readPick = () => { try { return JSON.parse(sessionStorage.getItem(PICK_KEY
 const writePick = (p) => { try { p ? sessionStorage.setItem(PICK_KEY, JSON.stringify(p)) : sessionStorage.removeItem(PICK_KEY); } catch { /* this page only */ } };
 
 const crumb = (view, p) => ({
-  work: ["My work"], home: ["Overview", p.repo && short(p.repo)], retirements: ["Retirements"], tickets: ["Retirements", "Ticket tools"],
+  work: ["My work"], home: ["Overview", p.repo && short(p.repo)], retirements: ["Retirements"], tickets: ["Retirements", "Raise a ticket"],
   owner: ["Retirements", p.symbol], team: ["Teams", p.team && short(p.team)], push: ["Check a push", p.sha],
 }[view].filter(Boolean));
 

@@ -1,9 +1,9 @@
 /* The four doors of 02-product, each one views.py endpoint: staff, owner, consumer, push, plus the ticket tools. */
 import React, { useState, useEffect } from "react";
-import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC, FORMATS, bySite } from "./lib.js";
 import { BuildPush } from "./build.js";
 import { useSystem } from "./pipeline.js";
-import { LEADS } from "./work.js";
+import { LEADS, loadOwners } from "./work.js";
 
 const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : null}</div>${children}</div>`;
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
@@ -76,6 +76,9 @@ export function Retirements({ go, params, level }) {
   useListKeys(rows.length, setI, open, i);
   const sys = useSystem(), [adding, setAdding] = useState(false);
   const newIssue = LEADS.has(level) && sys && sys.links && sys.links.new_issue;
+  const [owners, setOwners] = useState(null);   // each API's owner view, for its next step; the rows show without it
+  useEffect(() => { let live = true; loadOwners().then((o) => live && setOwners(o), () => {}); return () => { live = false; }; }, []);
+  const ownerOf = (r) => { if (!owners) return null; const k = owners.scopes.findIndex((x) => x.repo === r.repo && x.symbol === r.symbol); return k < 0 ? null : owners.owners[k]; };
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const total = all.reduce((a, r) => a + r["call sites"], 0), stalled = all.filter((r) => r.status === "STALLED").length;
@@ -83,33 +86,49 @@ export function Retirements({ go, params, level }) {
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${sc.meta} />
-      <${Head} title="Retirements" sub="Every API being retired, how much code still calls it, and whether anyone is moving it. Pick one to see what to do next.">
-        <div class="figures"><${Fig} v=${n(all.length)} l=${all.length === 1 ? "API being retired" : "APIs being retired"} /><${Fig} v=${n(total)} l="calls left to change" />
-          <${Fig} v=${`${n(stalled)} of ${n(all.length)}`} l="stalled: calls left, no recent change" />
-          ${newIssue ? html`<button class="btn" style=${{ alignSelf: "center" }} aria-expanded=${adding} aria-controls="retire-form" onClick=${() => setAdding(!adding)}>Retire an API</button>` : null}</div></${Head}>
+      <${Head} title="Retirements" sub="Which retirements need you, and what to do next. Pick one to see why it's stuck.">
+        ${newIssue ? html`<button class="btn" style=${{ alignSelf: "center" }} aria-expanded=${adding} aria-controls="retire-form" onClick=${() => setAdding(!adding)}>Retire an API</button>` : null}</${Head}>
+      <p class="brief"><b>${nn(all.length, "API")} ${all.length === 1 ? "is" : "are"} being retired, with ${nn(total, "call")} left to change.</b>
+        ${stalled ? ` ${n(stalled)} ${stalled === 1 ? "is" : "are"} stalled: nobody has changed ${stalled === 1 ? "its" : "their"} calls lately.` : " None is stalled."}</p>
       ${adding && newIssue ? html`<${RetireForm} repos=${repos} all=${all} newIssue=${newIssue} onCancel=${() => setAdding(false)}
         onTracked=${(r) => { setOnly(""); setQ(""); setI(all.indexOf(r)); }} />` : null}
       <div class="filters"><input class="field" type="search" placeholder="Find an API or repository" aria-label="Find an API or repository" value=${q}
           onInput=${(e) => { setQ(e.target.value); setI(0); }} onKeyDown=${(e) => e.key === "Escape" && (setQ(""), setI(0))} />
         ${kinds.length > 1 ? html`<div class="seg" role="group" aria-label="Status">${[["", "All", all.length], ...kinds.map((k) => [k, STATUS_WORD[k], all.filter((r) => r.status === k).length])].map(([k, l, c]) =>
           html`<button key=${k} aria-pressed=${only === k} onClick=${() => { setOnly(k); setI(0); }}>${l} <span class="muted">${n(c)}</span></button>`)}</div>` : null}</div>
-      <div class="section"><div class="section-h"><h2>APIs</h2><small>Most call sites first · J / K to move · Enter opens the migration</small></div>
+      <div class="section"><div class="section-h"><h2>APIs</h2><small>Most calls first · J / K to move · Enter opens the migration</small></div>
         <div class="list">
-          <div class="cols c-scope" aria-hidden="true"><span>API</span><span>Status</span><span class="r">Calls left</span><span class="r">Teams</span></div>
-          ${rows.length ? rows.map((r, idx) => html`<button key=${r.repo + r.symbol} class="row c-scope" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => open(idx)}>
-            <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}</span></span>
-            <${Status} s=${r.status} since=${r.teams > 1 && r["stalled teams"] ? `${n(r["stalled teams"])} of ${n(r.teams)} teams` : ""} />
-            <span class="r">${n(r["call sites"])}</span><span class="r muted">${n(r.teams)}</span></button>`) : html`<p class="empty">${all.length ? "No API matches." : "No API being retired has call sites left."}</p>`}
+          <div class="cols c-scope" aria-hidden="true"><span>API</span><span>Status</span><span>Next step</span><span class="r">Calls left</span></div>
+          ${rows.length ? rows.map((r, idx) => html`<${React.Fragment} key=${r.repo + r.symbol}>
+            ${idx === 0 || GROUP[rows[idx - 1].status] !== GROUP[r.status] ? html`<div class="group-h">${GROUP[r.status] || "Other"}</div>` : null}
+            <button class="row c-scope" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => open(idx)}>
+            <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}${r.teams > 1 ? html` <span class="muted">· ${nn(r.teams, "team")}</span>` : null}</span></span>
+            <${Status} s=${r.status} />
+            <span class="next">${nextStep(r, ownerOf(r)) ?? html`<span class="muted">Reading…</span>`}</span>
+            <span class="r">${n(r["call sites"])}</span></button><//>`) : html`<p class="empty">${all.length ? "No API matches." : "No API being retired has call sites left."}</p>`}
         </div></div>
     </div>
     <aside class="peek" aria-live="polite">${m ? html`<${Brief} key=${m.repo + m.symbol} m=${m} go=${go} />` : null}</aside>
   </div>`;
 }
+/* the list's groups: what needs a lead first */
+const GROUP = { STALLED: "Needs you", blocked: "Needs you", moving: "Moving", done: "Done" };
+/* one line per API: the first reason's fix (the auditor's order), else what its status asks for. null while its
+   owner view is still being read */
+function nextStep(r, owner) {
+  if (r.status === "done") return "Nothing left: every call is gone";
+  if (!owner) return null;
+  const reasons = sec(owner, "Possible reasons, for each stalled team");
+  const w = whyOf(reasons ? reasons.texts : [])[0];
+  if (w && WHY[w.reason]) return WHY[w.reason](w.evidence)[1] + (r.teams > 1 && w.teams ? ` (${n(w.teams)} of ${n(r.teams)} teams)` : "");
+  return r.status === "blocked" ? "Agree who goes first with the team it waits on"
+    : r.status === "moving" ? "On track: follow its progress" : "Chase the team: nobody has changed these calls";
+}
 /* Why a team is stuck, in plain words, and what to do about each one: the auditor's reasons (the stall_* rules,
    docs/04-architecture.md) in its order, never as likelihoods. n: the reason's evidence rows (files, calls or tickets) */
 const WHY = {
   "Upstream block": (n_) => [`${nn(n_, "call")} ${n_ === 1 ? "waits" : "wait"} on another team's code`, "See who in the migration, and agree who goes first"],
-  "Never notified": () => ["No ticket covers this work, so the team may not know it's theirs", "Draft the ticket"],
+  "Never notified": () => ["No ticket covers this work, so the team may not know it's theirs", "Raise a ticket"],
   "Ticket mismatch": (n_) => [`${nn(n_, "ticket")} ${n_ === 1 ? "is" : "are"} marked done, but the calls are still in the code`, "Reopen it, or finish the change"],
   "Orphaned owner": (n_) => [`In ${nn(n_, "file")}, whoever wrote most of the code hasn't committed in 60 days or more`, "Name a new owner in the ticket"],
   "Semantics unclear": (n_) => [`${nn(n_, "call")} ${n_ === 1 ? "sits" : "sit"} inside an except block, so no swap is safe without a person`, "Decide the error handling first"],
@@ -173,7 +192,7 @@ function Brief({ m, go }) {
     ${head}
     <p class="brief"><b>${nn(m["call sites"], "call")} ${where}.</b> ${state} ${tix}</p>
     <div class="section"><div class="section-h"><h2>What to do next</h2></div><div>
-      ${!tickets ? html`<${Step} dot="held" title="Put it on someone's plate" detail=${one ? "A ticket with every file and line, ready to paste into your tracker" : `One ticket per team, ${nn(teams.length, "team")}, with every file and line`} act="Draft the ticket" onClick=${to.tickets} />` : null}
+      ${!tickets ? html`<${Step} dot="held" title="Put it on someone's plate" detail=${one ? "A ticket with every file and line, ready to paste into your tracker" : `One ticket per team, ${nn(teams.length, "team")}, with every file and line`} act="Raise a ticket" onClick=${to.tickets} />` : null}
       ${one && files.length ? html`<${Step} dot="wait" title=${`Start with ${files[0].path.split("/").slice(-2).join("/")}`} detail=${`${nn(files[0]["call sites"], "call")} in ${files[0].path}${files.length > 1 ? `, then ${nn(files.length - 1, "more file")}` : ""}`} act="See the files" onClick=${() => to.team(one)} />` : null}
       ${swaps ? html`<${Step} dot="ok" title=${`${nn(swaps, "one-line swap")} ${swaps === 1 ? "is" : "are"} ready to copy`} detail="Meridian wrote the change; a person reviews it" act="Copy swaps" onClick=${() => to.team(one)} />` : null}
       ${!one && teams.length ? html`<${Step} dot="wait" title=${`Chase ${short(teams[0].team)} first: ${nn(teams[0].left, "call")} left`} detail=${`${nn(stalled, "team")} stalled${blocked ? `, ${n(blocked)} blocked` : ""}; see every team and where each stands`} act="Open the migration" onClick=${to.owner} />` : null}
@@ -236,7 +255,7 @@ export function Migration({ go, params }) {
         ${due && t.left && weeks > 0 ? ` To make your date, it ${need(t.left)}.` : ""}</p>
       <div class="section"><div class="section-h"><h2>What to do next</h2></div><div>
         <${Step} dot="wait" title=${`See ${short(t.team)}'s files`} detail="Every file and line, busiest first, with the swaps that are ready" act="Open the list" onClick=${() => openTeam(i)} />
-        <${Step} title="Draft the ticket" detail="Every file and line, ready to paste into your tracker" act="Ticket tools" onClick=${draft} />
+        <${Step} title="Raise a ticket" detail="Every file and line, ready to paste into your tracker" act="Raise a ticket" onClick=${draft} />
       </div></div>
       ${text ? html`<${WhyList} why=${whyOf([text])} teams=${1} go=${go} draft=${draft} migration=${null} />
         <${TeamNote} t=${text} repo=${repo} />` : t.status === "STALLED" ? null : html`<p class="note">${short(t.team)} isn't stalled, so there's nothing to chase.</p>`}
@@ -305,8 +324,8 @@ export function Team({ go, params }) {
   </div>`;
 }
 
-/* ---------- Check a push (developer): the stored P1–P9 notes, and the model's risk as a ranking ---------- */
-const CHECKS = { P1: "Drift", P2: "Legacy use", P3: "Collision", P4: "New block", P5: "Ticket can move", P6: "Mismatch", P7: "Risky edit", P8: "Bad key", P9: "Defect risk" };
+/* ---------- Check a push (developer): how closely to review a change, from the live model ----------
+   The stored P1-P9 notes aren't shown: no real repository has push checks yet, and a made-up sample helps no one */
 /* Three real Spark commits from the model's validation year, high to low (Model-Pipeline/reports/champion/
    champion_val_scores.csv: 96th, 50th and 10th percentile). The first is deploy.toml's smoke commit */
 const EXAMPLES = [
@@ -321,11 +340,7 @@ function priority(p) {
   if (p >= 0.4) return { word: "Medium", dot: "wait", how: "a normal review" };
   return { word: "Low", dot: "ok", how: "a light review is enough" };
 }
-export function Push({ go, params }) {
-  const list = useApi("/api/push");
-  const pushes = list.data ? recs(sec(list.data, "Pushes")) : [];
-  const sha = params.sha || (pushes[0] && pushes[0].push);
-  const one = useApi(sha ? "/api/push/" + encodeURIComponent(sha) : null);
+export function Push() {
   const [score, setScore] = useState({});
   const [ex, setEx] = useState(0);
   const [made, setMade] = useState(false);   // false: a past commit; true: a push the visitor makes up (build.js)
@@ -335,48 +350,68 @@ export function Push({ go, params }) {
       .then((r) => r.json().then((j) => (r.ok ? setScore({ data: j }) : setScore({ error: j.error || `the risk service answered ${r.status}` }))))
       .catch(() => setScore({ error: "the risk service didn't answer" }));
   };
-  if (list.loading) return html`<${Loading} />`;
-  if (list.error) return html`<${Failed} error=${list.error} />`;
-  const notes = one.data ? sec(one.data, "Notes") : null;
-  const s = score.data;
-  return html`<div class="content">
-    <div class="list-col">
-      <${DataLine} meta=${list.data.meta} />
-      <${Head} title="Check a push" sub="Know how carefully to review a change before you merge. Nine checks note what a push touches, and the live model gives a review priority for a past Spark commit or one you make up. Nothing here blocks a merge." />
-      <div class="section"><div class="section-h"><h2>Pushes with notes</h2><small>Checked on every push; pick one</small></div>
-        <div class="list" role="radiogroup" aria-label="Pushes">${pushes.map((p) => html`<label class="push" key=${p.push}>
-          <input type="radio" name="push" checked=${sha === p.push} onChange=${() => go("push", { sha: p.push }, true)} />
-          <span class="name"><code>${p.push}</code></span><span class="sub" style=${{ gridColumn: 3, gridRow: 1 }}>${n(p.notes)} ${p.notes === 1 ? "note" : "notes"}</span></label>`)}</div></div>
-      ${notes ? html`<div class="section"><div class="section-h"><h2>The checks</h2><small>Run on every push; they never block a merge</small></div>
-        <div class="list">${Object.entries(CHECKS).map(([k, nm]) => { const hit = notes.rows.filter((r) => r[0] === k);
-          return html`<div class="row checks" key=${k} style=${{ cursor: "default" }}><code class="muted">${k}</code>
-            <span style=${{ minWidth: 0 }}><span class="name" style=${{ fontWeight: 500 }}>${nm}</span>${hit.map((r, j) => html`<span key=${j} class="sub mono" style=${{ whiteSpace: "normal" }}>${r[2]} · ${r[3]}</span>`)}</span>
-            <span class=${"chk " + (hit.length ? "info" : "pass")}>${hit.length ? "Note" : "Passed"}</span></div>`; })}</div></div>` : one.loading ? html`<${Loading} what="Reading the notes" />` : null}
-    </div>
-    <aside class="peek" aria-live="polite"><div class="peek-in">
-      <div class="pk-title"><h2>Review priority</h2><span class="sub" style=${{ whiteSpace: "normal" }}>How closely to review a Spark change, learned from which past changes later needed a bug fix. A suggestion for the reviewer: it never blocks a merge.</span></div>
-      <div class="seg" role="group" aria-label="What to score">${[[false, "A past commit"], [true, "Make one up"]].map(([k, l]) =>
+  const s = score.data, pr = s ? priority(s.percentile_val) : null;
+  return html`<div class="content single"><div class="list-col">
+    <${Head} title="Check a push" sub="How closely to review a change before you merge, learned from which past Spark changes later needed a bug fix. A suggestion for the reviewer: it never blocks a merge." />
+    <div class="review">
+      <div class="seg" role="group" aria-label="What to check">${[[false, "A past Spark commit"], [true, "Make one up"]].map(([k, l]) =>
         html`<button key=${l} aria-pressed=${made === k} disabled=${score.loading} onClick=${() => { setMade(k); setScore({}); }}>${l}</button>`)}</div>
-      ${made ? html`<${BuildPush} run=${run} busy=${score.loading} />` : html`<${React.Fragment}><label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} disabled=${score.loading} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
+      ${made ? html`<${BuildPush} run=${run} busy=${score.loading} />` : html`<div class="review-pick"><label class="repo-pick"><span class="sub">Commit</span><select id="example" value=${ex} disabled=${score.loading} onChange=${(e) => { setEx(+e.target.value); setScore({}); }}>
         ${EXAMPLES.map(([r, c, why], k) => html`<option key=${c} value=${k}>${r} ${c.slice(0, 7)} · ${why}</option>`)}</select></label>
-      <div><button class="btn" onClick=${() => run({ repo: EXAMPLES[ex][0], sha: EXAMPLES[ex][1] })} disabled=${score.loading}>${score.loading ? "Scoring…" : "Score it"}</button></div><//>`}
-      ${s ? html`<div class="score"><b>${priority(s.percentile_val).word}</b><span class="status"><span class=${"dot " + priority(s.percentile_val).dot} aria-hidden="true"></span><span class="word">${priority(s.percentile_val).how}</span></span></div>
+        <button class="btn" onClick=${() => run({ repo: EXAMPLES[ex][0], sha: EXAMPLES[ex][1] })} disabled=${score.loading}>${score.loading ? "Checking…" : "Check it"}</button></div>`}
+      ${s ? html`<div class="review-out" aria-live="polite"><div class="score"><b>${pr.word}</b><span class="status"><span class=${"dot " + pr.dot} aria-hidden="true"></span><span class="word">${pr.how}</span></span></div>
         <p class="sub" style=${{ whiteSpace: "normal" }}>More likely to bring a bug than ${Math.round(s.percentile_val * 100)} of every 100 past Spark changes.</p>
-        <dl class="kv"><dt>Size</dt><dd>${s.p9.alert ? "Large: touches many lines across many files, so ask for a second reviewer" : "Usual size for this codebase"}</dd></dl>`
+        <dl class="kv"><dt>Size</dt><dd>${s.p9.alert ? "Large: touches many lines across many files, so ask for a second reviewer" : "Usual size for this codebase"}</dd></dl></div>`
         : score.error ? html`<div class="state err" role="alert">${score.error}</div>` : null}
-      <p class="sub" style=${{ whiteSpace: "normal" }}>No LLM is involved in checking a push.</p>
-    </div></aside>
-  </div>`;
+    </div>
+  </div></div>`;
 }
 
-/* ---------- ticket tools (staff engineer): vague tickets, rewrites, drafts for untracked work, wrong owners ---------- */
+/* ---------- Raise a ticket (leads): the tickets a team is missing, written from the code, and the ones to fix ----------
+   Meridian never files anything: a ticket is copied into the team's tracker as Plain text, Jira or Slack */
+const NO_DRAFT = /^Draft ticket for [^:]+:\s*/;
+/* one missing ticket: a title and two lines a lead reads at a glance; the full text (every file and line) folds away */
+function TicketCard({ t, symbol, id, copied, copy }) {
+  const f = t.facts || {};
+  const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites);
+  const title = f.count ? `Move ${nn(f.count, "call")} off ${symbol} in ${short(t.team)}` : t.body.split("\n")[0].replace(NO_DRAFT, "");
+  const [open, setOpen] = useState(false), [edit, setEdit] = useState(false), [text, setText] = useState(null), [form, setForm] = useState("jira");
+  const src = text ?? bySite([title, ...t.body.split("\n").slice(1)].join("\n"));
+  const out = FORMATS[form][1](src);
+  const top = files.slice(0, 3).map((x) => x.path.split("/").slice(-2).join("/"));
+  return html`<div class="ticket">
+    <div class="ticket-h"><b>${title}</b>
+      <span class="sub">${files.length ? `${nn(files.length, "file")} · start with ${top.join(", ")}${files.length > 3 ? ", …" : ""}` : `For ${short(t.team)}`}</span>
+      <span class="sub">No ticket covers this work yet, so the team may not know it's theirs.</span></div>
+    ${open ? (edit ? html`<textarea class="field" aria-label="Edit the ticket" value=${src} onChange=${(e) => setText(e.target.value)} />`
+      : html`<pre class="ticket-body">${out}</pre>`) : null}
+    <div class="ticket-acts"><${CopyBtn} text=${out} id=${id} label="Copy ticket" copied=${copied} copy=${copy} />
+      <div class="seg" role="group" aria-label="Copy as">${Object.entries(FORMATS).map(([k, [l]]) =>
+        html`<button key=${k} aria-pressed=${form === k} onClick=${() => setForm(k)}>${l}</button>`)}</div>
+      <button class="btn ghost" onClick=${() => { setOpen(!open || edit); setEdit(false); }}>${open && !edit ? "Hide the ticket" : "Show the ticket"}</button>
+      <button class="btn ghost" onClick=${() => { setOpen(true); setEdit(!edit); }}>${edit ? "Done" : "Edit"}</button></div>
+  </div>`;
+}
 export function Tickets({ params }) {
   const { data: v, error, loading } = useApi("/api/tickets" + qs({ repo: params.repo, symbol: params.symbol }));
+  const [copied, copy] = useCopy();
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
+  const symbol = v.scope.symbol, by = (p) => v.sections.find((s) => p.test(s.title));
+  const drafts = (by(/^Drafts$/) || { texts: [] }).texts;
+  const rewrites = (by(/^Suggested rewrites/) || { texts: [] }).texts;
+  const vague = recs(by(/^Vague tickets/)), wrong = recs(by(/^Wrong owner/));
+  const fix = [...vague.map((r, k) => ({ ticket: r.ticket, problem: `Too vague for a team to act on: ${String(r.problem).replace(/\.$/, "")}.`,
+    rewrite: rewrites.find((x) => x.target === r.ticket) || rewrites[k] })),
+    ...wrong.map((r) => ({ ticket: r.ticket, problem: `Some of its calls belong to ${short(r.team)}, which the ticket doesn't name. Add them, or raise one for them.` }))];
   return html`<div class="content single"><div class="list-col">
     <${DataLine} meta=${v.meta} />
-    <${Head} title="Ticket tools" sub=${html`The tickets your tracker is missing for <code>${v.scope.symbol}</code> in <span class="mono">${v.scope.repo}</span>, written from the code. Edit one, pick Jira or Slack, and paste it: Meridian never files or sends anything.`} />
-    ${v.sections.map((s) => html`<${Section} key=${s.title} s=${s} max=${8} cell=${(c, val) => (typeof val === "string" && val.length > 160 ? val.slice(0, 160) + "…" : val == null ? "–" : typeof val === "number" ? n(val) : val)} />`)}
+    <${Head} title="Raise a ticket" sub=${html`<span>For <code>${symbol}</code> in <span class="mono">${v.scope.repo}</span>: the tickets your tracker is missing, written from the code. Copy one into Jira or Slack; Meridian never files anything.</span>`} />
+    ${drafts.length ? html`<div class="section"><div class="section-h"><h2>Tickets to raise</h2><small>${nn(drafts.length, "team")} with work and no ticket</small></div>
+      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} id=${"t" + k} copied=${copied} copy=${copy} />`)}</div></div>` : null}
+    ${fix.length ? html`<div class="section"><div class="section-h"><h2>Tickets to fix</h2><small>Already in your tracker, but they won't get the work done as written</small></div>
+      <div class="tickets">${fix.map((x, k) => html`<div class="ticket" key=${x.ticket + k}><div class="ticket-h"><b class="mono">${x.ticket}</b><span class="sub">${x.problem}</span></div>
+        ${x.rewrite ? html`<div class="ticket-acts"><${CopyBtn} text=${x.rewrite.body} id=${"r" + k} label="Copy the rewrite" copied=${copied} copy=${copy} /></div>` : null}</div>`)}</div></div>` : null}
+    ${!drafts.length && !fix.length ? html`<p class="brief"><b>Nothing to raise.</b> Every team with work on <code>${symbol}</code> has a ticket, and none needs fixing.</p>` : null}
   </div></div>`;
 }
