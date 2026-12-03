@@ -2,9 +2,9 @@
 
 Meridian joins code, git and Jira to show every call site of a dying internal API, who owns it, how risky it is, the hidden cross-team chains between tickets, and why the work stalled.
 
-[![Meridian in 33 seconds: play the launch video](Data-Pipeline/site/public/meridian-intro.jpg)](Data-Pipeline/site/public/meridian-intro.mp4)
+[![Meridian in 33 seconds: play the launch video](docs/media/meridian-intro.jpg)](docs/media/meridian-intro.mp4)
 
-The launch video (33 s, click the picture to play it). The site's welcome screen plays it too.
+The launch video (33 s): click the picture to open it.
 
 What we hold to:
 
@@ -31,7 +31,7 @@ How to run the tests: [TESTING.md](TESTING.md).
 
 ## Logos
 
-All in [docs/brand/](docs/brand/). The M alone goes where there is room for one small mark (the favicon, the app icon); next to the name, the M leads the wordmark at the same height.
+All in [docs/brand/](docs/brand/). Never both together: the welcome page uses the wordmark, and inside the app (the sidebar, the favicon, the app icon) the M stands alone.
 
 | File | Use it for |
 |---|---|

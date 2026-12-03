@@ -52,8 +52,9 @@ export const IC = {
   copy: ["M5.5 5.5h8v8h-8z", "M3 10.5V2.5h8"], check: ["M3.5 8.5l3 3 6-7"], chev: ["M6 4l4 4-4 4"], down: ["M8 3v10", "M4 9l4 4 4-4"],
   ext: ["M9 3h4v4", "M13 3L7.5 8.5", "M11 9.5V13H3V5h3.5"],
 };
-/* the wordmark, led by the M mark (public/mark.svg, 840 x 480) at the same height: the site's top-left lockup */
-export const Logo = ({ h = 18 }) => html`<span class="lockup"><img class="logo mark" src="/mark.svg" alt="" height=${h} width=${Math.round(h * 1.75)} /><img class="logo" src="/logo.png" alt="Meridian" height=${h} width=${Math.round(h * 687 / 96)} /></span>`;
+/* the wordmark (the welcome) and the M alone (public/mark.svg, 840 x 480: inside the app) */
+export const Logo = ({ h = 18 }) => html`<img class="logo" src="/logo.png" alt="Meridian" height=${h} width=${Math.round(h * 687 / 96)} />`;
+export const Mark = ({ h = 20 }) => html`<img class="logo" src="/mark.svg" alt="Meridian" height=${h} width=${Math.round(h * 1.75)} />`;
 
 /* the theme switch (the sidebar's and the welcome's): the pick is kept in this browser; storage can be off (a private
    window), then it lasts the visit */

@@ -5,7 +5,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./site.css";
-import { html, useApi, sec, recs, short, Icon, IC, Logo, ThemeSwitch, THEME_KEY } from "./lib.js";
+import { html, useApi, sec, recs, short, Icon, IC, Mark, ThemeSwitch, THEME_KEY } from "./lib.js";
 import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
 import { MyWork, LEVELS } from "./work.js";
@@ -94,7 +94,7 @@ function App() {
   const path = crumb(view, params);
   return html`<div class="app">
     <nav class="side" aria-label="Meridian">
-      <a class="ws" href=${href(start)} aria-label="Meridian"><${Logo} h=${15} /></a>
+      <a class="ws" href=${href(start)} aria-label="Meridian"><${Mark} h=${20} /></a>
       <button class="search" onClick=${() => setCmd(true)}><${Icon} d=${IC.search} size=${14} /><span class="lbl">Jump to</span><kbd>⌘K</kbd></button>
       <div class="viewer"><span class="group" style=${{ padding: 0 }}>Viewing as</span>
         <div class="viewer-who"><span><b>${LEVELS[level].label}</b>${shownTeam ? html`<small title=${shownTeam}>${short(shownTeam)}</small>` : html`<small>Every team</small>`}</span>

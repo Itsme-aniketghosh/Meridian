@@ -1,7 +1,7 @@
 /* The demo's welcome: who's looking (in a company, sign-in decides this instead). The form keeps main.js's rules:
    every level in LEVELS, a team from the loaded list unless the level is the migration lead's, Open disabled until
    that holds, and Cancel when the visitor came back from the sidebar to change their pick. Beside it, iso.js's picture
-   of how Meridian works, and under both the launch video (public/meridian-intro.mp4, made in brag-output/). Same ground, tokens and theme rules as the app (style.css) */
+   of how Meridian works. Same ground, tokens and theme rules as the app (style.css) */
 import { useState } from "react";
 import "./landing.css";
 import { html, short, Logo, Icon, IC, ThemeSwitch } from "./lib.js";
@@ -37,11 +37,5 @@ export function Welcome({ pick, onOpen, onCancel }) {
       </div>
       <div class="lp-art"><${Isometric} /></div>
     </main>
-    <section class="lp-film" aria-labelledby="lp-film-h">
-      <h2 id="lp-film-h">Meridian in 33 seconds</h2>
-      <video controls preload="none" playsinline poster="/meridian-intro.jpg" width="1920" height="1080">
-        <source src="/meridian-intro.mp4" type="video/mp4" />
-      </video>
-    </section>
   </div>`;
 }

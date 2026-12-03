@@ -79,11 +79,6 @@
 .iso-draw { stroke-dasharray: 1; animation: isoDraw 600ms var(--ease) both; animation-delay: var(--d, 0ms); }
 @keyframes isoDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
-/* the launch video, under the fold: it plays only when asked (no autoplay, nothing loads before the poster) */
-.lp-film { display: grid; gap: 12px; padding-block: 8px 24px; border-top: 1px solid var(--line); padding-top: 32px; }
-.lp-film h2 { font-size: 15px; font-weight: 600; }
-.lp-film video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; border: 1px solid var(--line); }
-
 @media (max-width: 900px) {
   .lp-main { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 40px; padding-block: 32px 8px; }
   .lp-form, .lp-note { max-width: none; }

@@ -124,7 +124,7 @@ export function Isometric() {
       <${Slab} id="core" s=${S_CORE} kind="core" hov=${hov} setHov=${setHov} delay=${120}>
         <g transform=${onFace(CORE)} className="iso-face">
           <path className="core-inset" d=${d(rrect(CORE.U - 14, CORE.V - 14, 14))} />
-          <image className="iso-logo" href="/mark.svg" x="-48" y="-27.5" width="96" height="55" preserveAspectRatio="xMidYMid meet" />
+          <image className="iso-logo" href="/logo.png" x="-84" y="-11.75" width="168" height="23.5" preserveAspectRatio="xMidYMid meet" />
         </g>
       </${Slab}>
       <${Beam} b=${B_CODE} kind="code" lit=${litEdge("code", "core")} delay=${360} />
