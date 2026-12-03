@@ -58,10 +58,13 @@ function Heatmap({ repo, sel, setSel }) {
   return html`<div class="tmap" ref=${box} style=${{ height: H + "px" }} onPointerLeave=${() => setHov(null)}>
     ${rects.map((r) => { if (r.i < 0) return html`<div key="rest" class="cell rest" style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%" }}>
         ${r.w > 66 && r.h > 40 ? html`<span class="cell-name">${r.n} more</span><span class="cell-sub">${nn(r.v, "file")}</span>` : null}</div>`;
-      const a = repo.areas[r.i], p = heat(a), hot = p > 0.55;
+      const a = repo.areas[r.i], p = heat(a);
+      let q = Math.round(Math.pow(p, 0.8) * 100);
+      if (q > 55 && q < 78) q = q < 66 ? 55 : 78;  // skip the dark theme's mid shades, where neither ink reaches 4.5:1
+      const hot = q >= 78;
       const big = r.w > 116 && r.h > 100, mid = r.w > 66 && r.h > 40;
       return html`<button key=${a.area} class=${"cell" + (sel === r.i ? " on" : "") + (hot ? " hot" : "")}
-        style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%", "--p": Math.round(Math.pow(p, 0.8) * 100) + "%" }}
+        style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%", "--p": q + "%" }}
         onClick=${() => setSel(r.i)} onPointerEnter=${() => setHov(r.i)} onFocus=${() => setHov(r.i)}
         aria-pressed=${sel === r.i} aria-label=${`${a.area}: ${nn(a.files, "file")}, ${pctOf(p)} changed in the year, ${nn(a.changes_90, "change")} in 90 days`}>
         ${mid ? html`<span class="cell-name">${a.area}</span>` : null}
