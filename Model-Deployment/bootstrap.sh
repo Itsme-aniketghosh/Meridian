@@ -181,7 +181,11 @@ if [ "$DESTROY" = 1 ]; then
 fi
 
 say "9. terraform apply"
-run terraform -chdir="$TF" apply -input=false -auto-approve -var "project_id=$P" -var-file="$VARS"
+# A fresh project's first apply can stop once at the Airflow VM (infra/terraform/README.md, A fresh project): once more
+if ! run terraform -chdir="$TF" apply -input=false -auto-approve -var "project_id=$P" -var-file="$VARS"; then
+  note "The apply stopped. A fresh project's first one can stop once at the Airflow VM; applying again"
+  run terraform -chdir="$TF" apply -input=false -auto-approve -var "project_id=$P" -var-file="$VARS"
+fi
 
 # --- 10. Optional: the Slack webhook into Secret Manager, once (the value is never printed or written to disk)
 SECRET=$(cfg secrets.slack_webhook)
