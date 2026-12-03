@@ -1,6 +1,7 @@
 /* Home, for everyone: "a new engineer's first week". Every number is a row of /api/home (views.py). */
 import React, { useState, useMemo, useRef } from "react";
-import { html, useApi, qs, sec, recs, n, nn, pctOf, fmt, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, get } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, nn, pctOf, fmt, Icon, IC, useWidth, useCopy, CopyBtn, Loading, Failed, get, ghFile, FileLink } from "./lib.js";
+import { useTeams } from "./work.js";
 
 /* ---------- the block's Home sections, reshaped for the charts ---------- */
 function shape(v) {
@@ -81,13 +82,13 @@ function AreaFind({ repo, pick }) {
       : html`<p class="sub" role="status">No area or file matches</p>` : null}
   </div>`;
 }
-function StartHere({ a, go, repo }) {
+function StartHere({ a, go, repo, link }) {
   const p = heat(a), calls = Object.entries(a.calls || {});
   return html`<div class="start" key=${a.area}>
     <div class="pk-title"><h2><code>${a.area}</code></h2><span class="sub">${a.team ? "Owned by " + a.team : "Unowned, needs review"}</span></div>
     <div class="figures"><div class="fig"><b>${pctOf(p)}</b><span>changed in the year</span></div><div class="fig"><b>${n(a.changes_90)}</b><span>changes, 90 days</span></div><div class="fig"><b>${n(a.files)}</b><span>files</span></div></div>
     ${a.start.length ? html`<div class="section"><div class="section-h"><h2>Start here</h2><small>Most-changed files, last 90 days</small></div>
-      <div>${a.start.map(([path, c]) => html`<div class="mini" key=${path}><span class="mono" title=${path}>${path}</span><span>${nn(c, "change")}</span><span></span></div>`)}</div></div>`
+      <div>${a.start.map(([path, c]) => html`<div class="mini" key=${path}><span class="mono" title=${path}><${FileLink} href=${link(path)}>${path}</${FileLink}></span><span>${nn(c, "change")}</span><span></span></div>`)}</div></div>`
       : html`<p class="note">Nothing here changed in the last 90 days.${p < 0.15 ? " A newcomer can leave this area for later." : ""}</p>`}
     ${calls.length ? html`<div class="note"><div class="src">Retiring APIs still called here</div>${calls.map(([s, c]) => html`<div key=${s} class="call-row"><code>${s}</code><span>${nn(c, "call site")}</span>
         <button class="btn ghost sm" onClick=${() => go("owner", { symbol: s, repo })}>Migration <${Icon} d=${IC.arrow} size=${12} /></button></div>`)}</div>` : null}
@@ -98,7 +99,7 @@ function StartHere({ a, go, repo }) {
 /* call_edge names a node "path/to/file.py:scope" */
 const label = (k) => { const i = k.lastIndexOf(":"), p = i > 0 ? k.slice(0, i) : null, s = i > 0 ? k.slice(i + 1) : k;
   return { scope: s === "<module>" ? "module level" : s, file: p ? p.split("/").slice(-2).join("/") : null }; };
-function CallGraph({ links: all }) {
+function CallGraph({ links: all, open }) {
   const srcs = new Set(all.map((l) => l[0])), dsts = new Set(all.map((l) => l[1]));
   const inter = [...dsts].filter((x) => srcs.has(x));
   const apis = [...dsts].filter((x) => !srcs.has(x));
@@ -124,7 +125,10 @@ function CallGraph({ links: all }) {
         stroke=${apiSet.has(l[1]) ? "var(--heat-hi)" : "var(--text-2)"} stroke-opacity=${lit(l) ? (hov ? 0.9 : 0.45) : 0.06}
         stroke-width=${1 + Math.sqrt(l[2] / maxC) * 7} class="cg-edge"><title>${l[2]} calls</title></path>`; })}
     ${Object.entries(pos).map(([k, p]) => { const lb = label(k), api = p.col === cols.length - 1, on = !hov || hov === k || links.some((l) => (l[0] === hov && l[1] === k) || (l[1] === hov && l[0] === k));
-      return html`<g key=${k} class=${"cg-node" + (api ? " api" : "")} opacity=${on ? 1 : 0.3} onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)} role="img" aria-label=${`${lb.scope}${lb.file ? " in " + lb.file : ""}: ${total(k)} calls`}>
+      const click = api && open ? () => open(lb.scope) : null;
+      return html`<g key=${k} class=${"cg-node" + (api ? " api" : "") + (click ? " go" : "")} opacity=${on ? 1 : 0.3} onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)}
+        onClick=${click} onKeyDown=${click ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), click()) : null}
+        role=${click ? "link" : "img"} aria-label=${`${lb.scope}${lb.file ? " in " + lb.file : ""}: ${total(k)} calls${click ? ", open its migration" : ""}`}>
         <rect x=${p.x} y=${p.y - 15} width=${p.w} height="30" rx="7" />
         <text x=${p.x + 10} y=${p.y + (lb.file ? -2 : 4)} class="cg-t">${api ? lb.scope + "()" : lb.scope.length > 40 ? "…" + lb.scope.slice(-39) : lb.scope}</text>
         ${lb.file ? html`<text x=${p.x + 10} y=${p.y + 11} class="cg-s">${lb.file}</text>` : null}
@@ -133,7 +137,7 @@ function CallGraph({ links: all }) {
 }
 
 /* ---------- where bugs came from: changes x bug-introducing commits per file (square-root scales) ---------- */
-function Hotspots({ hot, clock }) {
+function Hotspots({ hot, clock, link }) {
   const [box, W] = useWidth(300);
   const H = Math.round(Math.min(440, Math.max(300, W * 0.48))), L = 56, R = 20, T = 36, B = 44;
   const maxX = Math.max(...hot.map((h) => h[2]), 1), maxY = Math.max(...hot.map((h) => h[1]), 1);
@@ -158,6 +162,8 @@ function Hotspots({ hot, clock }) {
       ${hot.map((h, k) => { const hs = h[2] >= mx && h[1] >= my, r = 4 + Math.min(10, keys(h).length * 1.5);
         return html`<circle key=${h[0]} cx=${x(h[2])} cy=${y(h[1])} r=${r} fill=${hs ? "var(--heat-hi)" : "var(--text-3)"} fill-opacity=${hov === k ? 0.95 : hs ? 0.55 : 0.3}
           stroke=${hov === k ? "var(--text)" : "var(--pane)"} stroke-width="1.5" onPointerEnter=${() => setHov(k)} tabindex="0" onFocus=${() => setHov(k)} onBlur=${() => setHov(null)}
+          class=${link(h[0]) ? "hs-go" : ""} onClick=${() => { const u = link(h[0]); if (u) window.open(u, "_blank", "noopener,noreferrer"); }}
+          onKeyDown=${(e) => { const u = link(h[0]); if (u && e.key === "Enter") window.open(u, "_blank", "noopener,noreferrer"); }}
           aria-label=${`${h[0]}: ${nn(h[1], "bug-introducing commit")}, ${nn(h[2], "change")} in the year`} />`; })}
       ${hot.filter((h) => top.includes(h[0])).map((h) => { const nm = h[0].split("/").pop(), r = 4 + Math.min(10, keys(h).length * 1.5);
         const left = x(h[2]) + r + 6 + nm.length * 7 > W - R;   // no room on the right: the label goes left of its point
@@ -165,6 +171,7 @@ function Hotspots({ hot, clock }) {
     </svg>
     ${hv ? html`<div class="tip" style=${{ left: x(hv[2]) / W * 100 + "%", top: y(hv[1]) / H * 100 + "%" }}><b>${hv[0].split("/").pop()}</b>
       <span>${nn(hv[1], "bug-introducing commit")} · ${nn(hv[2], "change")} in the year</span>
+      ${link(hv[0]) ? html`<span class="sub">Click to open it on GitHub</span>` : null}
       ${keys(hv).length ? html`<span class="mono keys">fixed in ${keys(hv).slice(0, 6).join(", ")}${keys(hv).length > 6 ? ` and ${keys(hv).length - 6} more` : ""}</span>` : null}</div>` : null}
   </div>`;
 }
@@ -217,10 +224,11 @@ function attention(repo, scopes) {
 
 export function Home({ go, params, team }) {
   const sc = useApi("/api/scopes");
-  /* a viewer whose team is named after a repository with retiring APIs opens on that repository, else the server's
-     default; a repo-style team waits for the (cached, fast) scopes list to tell which */
-  const mine = team && sc.data && recs(sec(sc.data, "Retiring APIs")).some((r) => r.repo === team) ? team : "";
-  const ask = params.repo || (team && team.includes("/") && !sc.data && !sc.error ? null : mine);
+  /* the viewer's team opens on the repository it works in (the team list is already read for the welcome screen),
+     else the server's default */
+  const tm = useTeams();
+  const mine = team && tm.data && tm.data[team] && tm.data[team][0] ? tm.data[team][0].repo : "";
+  const ask = params.repo || (team && tm.loading ? null : mine);
   const { data: v, error, loading } = useApi(ask === null ? "" : "/api/home" + qs({ repo: ask }));
   const repo = useMemo(() => v && shape(v), [v]);
   const hottest = (r) => r.areas.reduce((b, a, i) => (a.changes_90 > r.areas[b].changes_90 ? i : b), 0);
@@ -233,6 +241,7 @@ export function Home({ go, params, team }) {
     ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>` : null;
   if (!repo.areas.length) return html`<div class="home"><div class="page-h"><div><h1>Overview</h1></div>${picker}</div><p class="empty-note">No files to show for this repository yet.</p></div>`;
   const sel = selBy[repo.repo] ?? hottest(repo);
+  const link = (path) => ghFile(v.meta, repo.repo, path);
   const pick = (i) => setSel((o) => ({ ...o, [repo.repo]: i }));
   const order = [...repo.areas].sort((x, y) => y.changes_90 - x.changes_90);
   const max90 = Math.max(1, order[0].changes_90);
@@ -262,13 +271,13 @@ export function Home({ go, params, team }) {
       <div class="card map-card"><div class="card-h"><h2>Where the work is</h2><small>Size: files · colour: share changed in the last year · select an area</small></div>
         <${AreaFind} repo=${repo} pick=${pick} key=${repo.repo} />
         <${Heatmap} repo=${repo} sel=${sel} setSel=${pick} /></div>
-      <aside class="card"><${StartHere} a=${repo.areas[sel]} go=${go} repo=${repo.repo} /></aside>
+      <aside class="card"><${StartHere} a=${repo.areas[sel]} go=${go} repo=${repo.repo} link=${link} /></aside>
     </section>
     <section class=${"problems" + (repo.links.length ? " two" : "")}>
-      <div class="card" id="risk"><div class="card-h"><h2>Bug hotspots</h2><small>${repo.hot.length ? "Files that change a lot and break a lot · hover for the fix tickets" : ""}</small></div>
-        ${repo.hot.length ? html`<${Hotspots} hot=${repo.hot} clock=${repo.clock} key=${repo.repo} />` : html`<p class="empty-note">No bug history for this repository yet.</p>`}</div>
-      ${repo.links.length ? html`<div class="card" id="retiring"><div class="card-h"><h2>Who calls the APIs being retired</h2><small>Methods calling them, two levels deep · hover a method</small></div>
-        <${CallGraph} links=${repo.links} key=${repo.repo} /></div>` : null}
+      <div class="card" id="risk"><div class="card-h"><h2>Bug hotspots</h2><small>${repo.hot.length ? "Files that change a lot and break a lot · hover for the fix tickets, select one to open it" : ""}</small></div>
+        ${repo.hot.length ? html`<${Hotspots} hot=${repo.hot} clock=${repo.clock} key=${repo.repo} link=${link} />` : html`<p class="empty-note">No bug history for this repository yet.</p>`}</div>
+      ${repo.links.length ? html`<div class="card" id="retiring"><div class="card-h"><h2>Who calls the APIs being retired</h2><small>Methods calling them, two levels deep · hover a method, select an API to open its migration</small></div>
+        <${CallGraph} links=${repo.links} key=${repo.repo} open=${(symbol) => go("owner", { symbol, repo: repo.repo })} /></div>` : null}
     </section>
     <section class="card" id="areas"><div class="card-h"><h2>Activity by area</h2><small>Busiest first, last 90 days · select one to see it above</small></div>
       <div class="bars">${(allAreas ? order : order.slice(0, 12)).map((a) => { const idx = repo.areas.indexOf(a); return html`<button class="bar-row area-row" key=${a.area} onClick=${() => { pick(idx); jump("where"); }} aria-current=${idx === sel ? "true" : "false"}>

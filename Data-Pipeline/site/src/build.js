@@ -1,6 +1,6 @@
 /* "Make one up" on Check a push: a pretend Spark push built from files the site already shows, scored like a real one */
 import React, { useState } from "react";
-import { html, useApi, qs, sec, recs, Loading, Failed } from "./lib.js";
+import { html, useApi, qs, sec, recs, n, nn, Loading, Failed } from "./lib.js";
 
 /* [added, deleted] lines per file: the model reads the push's size, not its text */
 const SIZES = [["Small", [8, 2]], ["Medium", [40, 15]], ["Large", [200, 60]]];
@@ -25,4 +25,37 @@ export function BuildPush({ run, busy }) {
     <label class="repo-pick"><span class="sub">What does it do? (optional)</span>
       <input class="field" style=${{ width: "100%" }} maxLength=${200} value=${subject} disabled=${busy} onChange=${(e) => setSubject(e.target.value)} placeholder="Fix a null check in the parser" /></label>
     <div><button class="btn" onClick=${score} disabled=${busy || !files.length}>${busy ? "Scoring…" : "Score it"}</button></div><//>`;
+}
+
+/* "Paste your change": a diff (git diff, or a PR's .diff) or `git diff --numstat` output, read into the same
+   [added, deleted, path] rows the scorer takes. Only the sizes leave the browser: never a line of the code */
+export function readChange(text) {
+  const files = new Map();
+  let cur = null;
+  const at = (p) => { if (!files.has(p)) files.set(p, [0, 0]); return files.get(p); };
+  for (const l of text.split(/\r?\n/)) {
+    let m = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
+    if (m) { files.set(m[3], [m[1] === "-" ? null : +m[1], m[2] === "-" ? null : +m[2]]); cur = null; continue; }
+    if ((m = l.match(/^diff --git a\/.+? b\/(.+)$/))) { cur = m[1]; at(cur); continue; }
+    if ((m = l.match(/^\+\+\+ (?:b\/)?(.+)$/))) { if (m[1] !== "/dev/null") { cur = m[1]; at(cur); } continue; }
+    if (l.startsWith("--- ") || l.startsWith("@@")) continue;
+    if (!cur) continue;
+    if (l.startsWith("+")) at(cur)[0]++;
+    else if (l.startsWith("-")) at(cur)[1]++;
+  }
+  return [...files].map(([p, [a, d]]) => [a, d, p]);
+}
+export function PasteChange({ run, busy }) {
+  const [text, setText] = useState(""), [subject, setSubject] = useState("");
+  const rows = text.trim() ? readChange(text) : [];
+  const added = rows.reduce((t, r) => t + (r[0] || 0), 0), deleted = rows.reduce((t, r) => t + (r[1] || 0), 0);
+  return html`<${React.Fragment}>
+    <label class="repo-pick"><span class="sub">Your change: paste a diff, or the output of <code>git diff --numstat</code></span>
+      <textarea class="field paste" wrap="off" spellCheck=${false} value=${text} disabled=${busy} onInput=${(e) => setText(e.target.value)}
+        placeholder=${"diff --git a/core/src/main/scala/org/apache/spark/SparkContext.scala b/...\n\nor\n\n40\t5\tcore/src/main/scala/org/apache/spark/SparkContext.scala"} /></label>
+    <p class="sub" role="status" style=${{ whiteSpace: "normal" }}>${!text.trim() ? "Only the files and how many lines change are checked; the code itself never leaves your browser."
+      : rows.length ? `${nn(rows.length, "file")}, +${n(added)} −${n(deleted)} lines` : "No files found: paste a diff, or git diff --numstat output."}</p>
+    <label class="repo-pick"><span class="sub">What does it do? (optional)</span>
+      <input class="field" style=${{ width: "100%" }} maxLength=${200} value=${subject} disabled=${busy} onChange=${(e) => setSubject(e.target.value)} placeholder="Fix a null check in the parser" /></label>
+    <div><button class="btn" onClick=${() => run({ repo: "apache/spark", numstat: rows, subject })} disabled=${busy || !rows.length}>${busy ? "Checking…" : "Check it"}</button></div><//>`;
 }

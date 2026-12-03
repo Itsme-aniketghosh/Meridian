@@ -147,3 +147,13 @@ textarea.field { width: 100%; min-height: 160px; font: 12.5px/1.55 var(--mono); 
 .review { display: grid; gap: 14px; max-width: 640px; padding: 18px 0; border-top: 1px solid var(--line); justify-items: start; }
 .review-pick { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .review-out { display: grid; gap: 8px; width: 100%; padding-top: 12px; border-top: 1px solid var(--line); }
+.c-scope .next .also { display: block; color: var(--text-3); font-size: 12px; }
+.tick-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+a.gh { display: inline-flex; align-items: center; gap: 4px; color: inherit; border-radius: 4px; }
+a.gh svg { color: var(--text-3); flex: none; }
+a.gh:hover { text-decoration: underline; text-underline-offset: 2px; }
+a.gh:hover svg, a.gh:focus-visible svg { color: var(--text); }
+.field.paste { width: 100%; min-height: 150px; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; resize: vertical; box-sizing: border-box; }
+.cg-node.go { cursor: pointer; }
+.cg-node.go:hover rect, .cg-node.go:focus-visible rect { stroke: var(--text); }
+circle.hs-go { cursor: pointer; }

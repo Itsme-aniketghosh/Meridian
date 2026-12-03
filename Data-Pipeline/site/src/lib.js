@@ -43,6 +43,20 @@ export const short = (t) => (t && t.includes("/") ? t.replace(/\/$/, "").split("
 export const isNum = (v) => typeof v === "number";
 export const isPath = (v) => typeof v === "string" && (/[/\\]|\.py(:\d+)?$/.test(v) || /^[0-9a-f]{12,40}$/.test(v)) && !/\s/.test(v);   // paths and hex ids: mono, never wrapped
 
+/* a file (and line) on GitHub, at the commit the data was read from: meta.shas from views.py. null when the view has
+   no such commit (the sample data), so nothing links to a file that may not be there */
+export function ghFile(meta, repo, where) {
+  const sha = meta && meta.shas && meta.shas[repo];
+  if (!sha || !where) return null;
+  const i = where.lastIndexOf(":"), line = i > 0 && /^\d+$/.test(where.slice(i + 1)) ? where.slice(i + 1) : null;
+  const path = line ? where.slice(0, i) : where;
+  return `https://github.com/${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}${line ? "#L" + line : ""}`;
+}
+/* a path that opens on GitHub in a new tab; plain text when there's no link */
+export const FileLink = ({ href, children, title }) => href
+  ? html`<a class="gh" href=${href} target="_blank" rel="noopener noreferrer" title=${title || "Open on GitHub"} onClick=${(e) => e.stopPropagation()}>${children}<${Icon} d=${IC.ext} size=${11} /></a>`
+  : children;
+
 /* ---------- icons and marks ---------- */
 export const Icon = ({ d, size = 16 }) => html`<svg width=${size} height=${size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d.map((p, i) => html`<path key=${i} d=${p} />`)}</svg>`;
 export const IC = {
@@ -176,17 +190,17 @@ export function Note({ t, id, label, copied, copy }) {
           html`<button key=${k} aria-pressed=${fmt === k} onClick=${() => setFmt(k)}>${l}</button>`)}</div>` : null}
       ${long && !edit ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
 }
-export function Diffs({ s }) {
+export function Diffs({ s, link }) {
   const [copied, copy] = useCopy();
   if (!s.diffs.length) return html`<p class="empty-note">No suggested swaps.</p>`;
   return html`<div class="texts">${s.diffs.map((d, k) => html`<div class="site-x" key=${k}>
-    <div class="site-h"><span class="sub"><code>${d.where}</code>${d.team ? " · " + d.team : ""} · ${d.source}</span><${CopyBtn} text=${d.body} id=${"d" + k} label="Copy diff" copied=${copied} copy=${copy} /></div>
+    <div class="site-h"><span class="sub"><${FileLink} href=${link && link(d.where)}><code>${d.where}</code></${FileLink}>${d.team ? " · " + d.team : ""} · ${d.source}</span><${CopyBtn} text=${d.body} id=${"d" + k} label="Copy diff" copied=${copied} copy=${copy} /></div>
     <pre class="diff">${d.body.split("\n").map((l, i) => html`<span key=${i} class=${l.startsWith("+") ? "p" : l.startsWith("-") ? "m" : ""}>${l}${"\n"}</span>`)}</pre></div>`)}</div>`;
 }
 /* an API note about where its rows came from ("as the block's diff rows offered them") is for us, not the reader */
 const BUILDER_NOTE = /\b(block|rows?|fixture|schema|run_id)\b/i;
-export function Section({ s, max, cell, children }) {
+export function Section({ s, max, cell, link, children }) {
   const note = s.note && !BUILDER_NOTE.test(s.note) ? s.note : null;
   return html`<section class="section"><div class="section-h"><h2>${s.title}</h2>${s.headline ? html`<b class="headline">${s.headline}</b>` : null}${note ? html`<small>${note}</small>` : null}</div>
-    ${children || (s.texts ? html`<${Texts} s=${s} />` : s.diffs ? html`<${Diffs} s=${s} />` : html`<${Table} s=${s} max=${max} cell=${cell} />`)}</section>`;
+    ${children || (s.texts ? html`<${Texts} s=${s} />` : s.diffs ? html`<${Diffs} s=${s} link=${link} />` : html`<${Table} s=${s} max=${max} cell=${cell} />`)}</section>`;
 }
