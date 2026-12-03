@@ -396,21 +396,64 @@ function issueUrl(newIssue, title, body) {
   }
   return `${newIssue}?${new URLSearchParams({ title, body: text })}`;
 }
-function TicketCard({ t, symbol, id, copied, copy, newIssue, link }) {
+/* A missing ticket as a team would write it: why, what to do, the files by size, when it's done, a rough size. No line
+   numbers (they go stale with the first commit): one link to the team's page in Meridian has every line and the swaps.
+   Built from the draft's facts (views.py), so it says nothing the data doesn't */
+const MIN_A_CALL = 10;   // My work's estimate: about 10 minutes a call
+const estimate = (calls) => { const h = Math.round(calls * MIN_A_CALL / 30) / 2; return h < 1 ? "under an hour" : `about ${h} ${h === 1 ? "hour" : "hours"}`; };
+function ticketDoc(t, symbol, repo, teamPage) {
+  const f = t.facts || {}, team = short(f.team || t.team);
+  if (!f.count) return null;
+  const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites || a.path.localeCompare(b.path));
+  const top = files.slice(0, 3), rest = files.slice(3), restCalls = rest.reduce((a, x) => a + x.sites, 0);
+  const first = files[0], tail = (p) => p.split("/").pop();
+  return {
+    title: `Replace ${symbol} in ${team}: ${nn(f.count, "call")} in ${nn(files.length, "file")}`,
+    sections: [
+      ["Why", [`\`${symbol}\` is being retired in ${repo}. ${team} still calls it ${f.count === 1 ? "once" : `${n(f.count)} times`}, and no ticket covers this work yet.`]],
+      ["What to do", [`Replace each call with its replacement.${first && files.length > 1 ? ` Start with \`${tail(first.path)}\`, which holds ${n(first.sites)} of the ${n(f.count)}.` : ""}`]],
+      ["Files", [...top.map((x) => ({ path: x.path, text: `: ${nn(x.sites, "call")}` })),
+        ...(rest.length ? [rest.every((x) => x.sites === 1) ? `${nn(rest.length, "more file")} with 1 call each` : `${nn(rest.length, "more file")}, ${nn(restCalls, "call")}`] : [])],
+        teamPage ? `Every line, with the ready-made swaps: ${teamPage}` : null],
+      ["Done when", [`Nothing in ${team} calls \`${symbol}\``, "The tests pass"]],
+      ["Estimate", [`${estimate(f.count).replace(/^./, (c) => c.toUpperCase())} (about ${MIN_A_CALL} minutes a call)`]],
+    ],
+  };
+}
+/* the ticket in each tracker's markup. md is GitHub's (title apart, files linked); the others carry the title */
+function renderTicket(doc, form, link) {
+  const code = (s) => (form === "md" ? s : form === "jira" ? s.replace(/`([^`]+)`/g, "{{$1}}") : form === "slack" ? s : s.replace(/`/g, ""));
+  const head = { md: (h) => `### ${h}`, jira: (h) => `*${h}*`, slack: (h) => `*${h}*`, plain: (h) => h }[form];
+  const bullet = { md: "- ", jira: "* ", slack: "• ", plain: "- " }[form];
+  const item = (x) => (typeof x === "string" ? code(x) : form === "md" && link(x.path) ? `[${x.path}](${link(x.path)})${x.text}` : `${x.path}${x.text}`);
+  const out = form === "md" ? [] : [form === "jira" ? `h3. ${doc.title}` : form === "slack" ? `*${doc.title}*` : doc.title, ""];
+  for (const [h, lines, after] of doc.sections) {
+    out.push(head(h));
+    lines.forEach((l) => out.push(lines.length > 1 || h === "Files" || h === "Done when" ? bullet + item(l) : item(l)));
+    if (after) out.push("", code(after));
+    out.push("");
+  }
+  return out.join("\n").trim();
+}
+function TicketCard({ t, symbol, repo, id, copied, copy, newIssue, link, teamPage }) {
   const f = t.facts || {};
   const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites);
-  const title = f.count ? `Move ${nn(f.count, "call")} off ${symbol} in ${short(t.team)}` : t.body.split("\n")[0].replace(NO_DRAFT, "");
+  const doc = ticketDoc(t, symbol, repo, teamPage);
+  const title = doc ? doc.title : t.body.split("\n")[0].replace(NO_DRAFT, "");
   const [open, setOpen] = useState(false), [edit, setEdit] = useState(false), [text, setText] = useState(null), [form, setForm] = useState("jira");
-  const src = text ?? bySite([title, ...t.body.split("\n").slice(1)].join("\n"));
-  const out = FORMATS[form][1](src);
+  const fallback = bySite([title, ...t.body.split("\n").slice(1)].join("\n"));
+  const plain = doc ? renderTicket(doc, "plain", link) : fallback;
+  const src = text ?? plain;
+  const out = text == null && doc ? renderTicket(doc, form, link) : FORMATS[form][1](src);
+  const issue = text == null && doc ? [title, renderTicket(doc, "md", link)] : [src.split("\n")[0].trim() || title, src.split("\n").slice(1).join("\n").trim()];
   const top = files.slice(0, 3);
   return html`<div class="ticket">
     <div class="ticket-h"><b>${title}</b>
-      <span class="sub">${files.length ? html`${nn(files.length, "file")} · start with ${top.map((x, k) => html`<${React.Fragment} key=${x.path}>${k ? ", " : ""}<${FileLink} href=${link(x.path)} title=${x.path}>${x.path.split("/").slice(-2).join("/")}</${FileLink}><//>`)}${files.length > 3 ? ", …" : ""}` : `For ${short(t.team)}`}</span>
+      <span class="sub">${files.length ? html`${doc ? `${estimate(f.count)} · ` : ""}start with ${top.map((x, k) => html`<${React.Fragment} key=${x.path}>${k ? ", " : ""}<${FileLink} href=${link(x.path)} title=${x.path}>${x.path.split("/").slice(-2).join("/")}</${FileLink}><//>`)}${files.length > 3 ? ", …" : ""}` : `For ${short(t.team)}`}</span>
       <span class="sub">No ticket covers this work yet, so the team may not know it's theirs.</span></div>
     ${open ? (edit ? html`<textarea class="field" aria-label="Edit the ticket" value=${src} onChange=${(e) => setText(e.target.value)} />`
       : html`<pre class="ticket-body">${out}</pre>`) : null}
-    <div class="ticket-acts">${newIssue ? html`<a class="btn" href=${issueUrl(newIssue, src.split("\n")[0].trim() || title, `Replace every call to \`${symbol}\` in these files. No ticket covered this work yet.\n\n` + src.split("\n").slice(1).join("\n").trim())} target="_blank" rel="noopener noreferrer">Open as a GitHub issue<${Icon} d=${IC.ext} size=${13} /></a>` : null}
+    <div class="ticket-acts">${newIssue ? html`<a class="btn" href=${issueUrl(newIssue, issue[0], issue[1])} target="_blank" rel="noopener noreferrer">Open as a GitHub issue<${Icon} d=${IC.ext} size=${13} /></a>` : null}
       <${CopyBtn} text=${out} id=${id} label="Copy ticket" copied=${copied} copy=${copy} />
       <div class="seg" role="group" aria-label="Copy as">${Object.entries(FORMATS).map(([k, [l]]) =>
         html`<button key=${k} aria-pressed=${form === k} onClick=${() => setForm(k)}>${l}</button>`)}</div>
@@ -440,7 +483,8 @@ export function Tickets({ params, team }) {
     <${Head} title="Raise a ticket" sub=${html`<span>For <code>${symbol}</code> in <span class="mono">${v.scope.repo}</span>: the tickets your tracker is missing, written from the code. Open one as a GitHub issue, or copy it into Jira or Slack. Meridian never files anything itself.</span>`} />
     ${hasMine ? html`<div class="filters"><${TeamSeg} team=${team} mine=${mineOnly} set=${setMineOnly} count=${allDrafts.filter((t) => t.team === team).length} total=${allDrafts.length} /></div>` : null}
     ${drafts.length ? html`<div class="section"><div class="section-h"><h2>Tickets to raise</h2><small>${nn(drafts.length, "team")} with work and no ticket</small></div>
-      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} id=${"t" + k} copied=${copied} copy=${copy} newIssue=${newIssue} link=${link} />`)}</div></div>` : null}
+      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} repo=${v.scope.repo} id=${"t" + k} copied=${copied} copy=${copy} newIssue=${newIssue} link=${link}
+        teamPage=${t.team ? `${location.origin}${location.pathname}#/team/${encodeURIComponent(t.team)}?${new URLSearchParams({ repo: v.scope.repo, symbol })}` : null} />`)}</div></div>` : null}
     ${fix.length ? html`<div class="section"><div class="section-h"><h2>Tickets to fix</h2><small>Already in your tracker, but they won't get the work done as written</small></div>
       <div class="tickets">${fix.map((x, k) => html`<div class="ticket" key=${x.ticket + k}><div class="ticket-h"><b class="mono">${x.ticket}</b><span class="sub">${x.problem}</span></div>
         ${x.rewrite ? html`<div class="ticket-acts"><${CopyBtn} text=${x.rewrite.body} id=${"r" + k} label="Copy the rewrite" copied=${copied} copy=${copy} /></div>` : null}</div>`)}</div></div>` : null}
