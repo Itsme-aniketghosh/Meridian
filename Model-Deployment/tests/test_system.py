@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+from datetime import datetime
 from contextlib import redirect_stderr
 from unittest import mock
 
@@ -13,6 +14,9 @@ RUN = (f"https://run.googleapis.com/v2/projects/{CFG['gcp']['project']}/location
        f"/services/{CFG['services']['risk']['name']}")
 GCS = f"https://storage.googleapis.com/storage/v1/b/{CFG['buckets']['monitor']}/o"
 URI = "https://meridian-risk-x.a.run.app"
+JOB = S.job_url(CFG)
+DONE = {"latestCreatedExecution": {"name": "e1", "createTime": "2026-12-03T03:00:05Z", "completionTime": "2026-12-03T03:06:20Z",
+                                   "completionStatus": "EXECUTION_SUCCEEDED"}}
 
 SERVICE = {  # Cloud Run v2's service, as it answers: it names who made and last changed it
     "name": "projects/p/locations/r/services/meridian-risk", "uri": URI,
@@ -57,7 +61,7 @@ def fake(answers):
 def answers(**over):
     a = {RUN + "/revisions": REVISIONS, RUN: SERVICE, URI + "/health": {"ok": True, "model": {"version": "85b4684",
                                                                                               "md5": "2a0c"}},
-         GCS + "?prefix=reports/": LISTING, GCS + "/reports%2F": D2}
+         GCS + "?prefix=reports/": LISTING, GCS + "/reports%2F": D2, JOB: DONE}
     a.update(over)
     return a
 
@@ -147,6 +151,40 @@ class Kept(unittest.TestCase):
 
     def test_routes(self):
         self.assertIs(S.ROUTES["/api/system"], S.system)
+        self.assertIs(S.ROUTES["POST /api/update"], S.update)
+
+
+class Update(unittest.TestCase):
+    """POST /api/update, the website's Run now: one run at a time, none within the cooldown."""
+    def run_at(self, job, now):
+        posts = []
+        with redirect_stderr(io.StringIO()):
+            out = S.update(CFG, get=fake({JOB: job}), post=lambda url, body=None: posts.append(url),
+                           now=datetime.fromisoformat(now))
+        return out, posts
+
+    def test_the_panel_shows_the_last_run(self):
+        self.assertEqual(S.build(CFG, get=fake(answers()))["refresh"],
+                         {"started": "2026-12-03T03:00:05Z", "ended": "2026-12-03T03:06:20Z", "running": False, "outcome": "succeeded"})
+
+    def test_starts_when_the_last_run_is_old(self):
+        out, posts = self.run_at(DONE, "2026-12-03T05:00:00+00:00")
+        self.assertEqual((out, posts), ({"started": True}, [JOB + ":run"]))
+
+    def test_never_while_one_runs(self):
+        out, posts = self.run_at({"latestCreatedExecution": {"createTime": "2026-12-01T03:00:00Z"}}, "2026-12-03T05:00:00+00:00")
+        self.assertEqual((out["started"], posts), (False, []))
+        self.assertIn("already running", out["why"])
+
+    def test_never_within_the_cooldown(self):
+        out, posts = self.run_at(DONE, "2026-12-03T03:20:00+00:00")
+        self.assertEqual((out["started"], posts), (False, []))
+        self.assertIn("19 min ago", out["why"])
+
+    def test_a_failure_says_so_without_detail(self):
+        out, posts = self.run_at(RuntimeError("403 https://run.googleapis.com/secret"), "2026-12-03T05:00:00+00:00")
+        self.assertEqual(out["started"], False)
+        self.assertNotIn("googleapis", out["why"])
 
 
 if __name__ == "__main__":

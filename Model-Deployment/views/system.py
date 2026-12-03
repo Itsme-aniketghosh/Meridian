@@ -4,6 +4,11 @@
     the deploys               meridian-risk's revisions: when, the champion (c-) or planted test (p-) tag, traffic now
     drift and retrain         the last D2 reports in the monitor bucket: retrain or not, and why
     links                     Cloud Monitoring's dashboards, the risk service
+    refresh                   the data pipeline's job (meridian-refresh): when its last run started and ended, and
+                              whether one is running now
+
+POST /api/update starts that job, the website's "Run now" button: at most one run at a time, and none within
+COOLDOWN_S of the last start, so a crowd pressing it costs one run (about a cent; deploy.toml [jobs.refresh]).
 
 Read live from GCP with the service's own token (the metadata server; the standard library only, the token kept
 until a minute before it expires), and kept for TTL_S, so a crowd at the expo costs a few API calls a minute. Each
@@ -51,6 +56,13 @@ def token(clock=time.monotonic):
         _token["value"] = got["access_token"]
         _token["until"] = clock() + max(0, int(got.get("expires_in", 300)) - 60)
     return _token["value"]
+
+
+def post_json(url, body=None):
+    req = urllib.request.Request(url, data=json.dumps(body or {}).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        return json.load(r)
 
 
 def get_json(url, auth=True):
@@ -106,6 +118,13 @@ def deploys(service, revisions):
     return out[:N_DEPLOYS]
 
 
+def last_run(job):
+    """The job's latest execution as the website shows it: started, ended (None while it runs), how it ended."""
+    e = job.get("latestCreatedExecution") or {}
+    return {"started": e.get("createTime"), "ended": e.get("completionTime"), "running": bool(e) and not e.get("completionTime"),
+            "outcome": (e.get("completionStatus") or "").replace("EXECUTION_", "").lower() or None}
+
+
 def newest_reports(listing):
     """The newest N_REPORTS D2 report objects under reports/ (by when each was written)."""
     items = [o for o in listing.get("items", ()) if o.get("name", "").endswith(".json")]
@@ -135,6 +154,10 @@ def build(cfg, get=get_json):
         out["model"] = {k: (health.get("model") or {}).get(k) for k in ("version", "md5")}
     except Exception as e:
         failed(out, "model", e)
+    try:
+        out["refresh"] = last_run(get(job_url(cfg)))
+    except Exception as e:
+        failed(out, "refresh", e)
     bucket = cfg["buckets"]["monitor"]
     gcs = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"
     try:
@@ -143,6 +166,11 @@ def build(cfg, get=get_json):
     except Exception as e:
         failed(out, "reports", e)
     return out
+
+
+def job_url(cfg):
+    return (f"https://run.googleapis.com/v2/projects/{cfg['gcp']['project']}/locations/{cfg['gcp']['region']}"
+            f"/jobs/{cfg['jobs']['refresh']['name']}")
 
 
 _lock, _kept = threading.Lock(), {"at": 0.0, "value": None}
@@ -156,7 +184,32 @@ def system():
         return _kept["value"]
 
 
-ROUTES = {"/api/system": system}
+COOLDOWN_S = 3600   # one run an hour at most from the website; the nightly schedule runs it anyway
+_run_lock = threading.Lock()
+
+
+def update(cfg=None, get=get_json, post=post_json, now=None):
+    """POST /api/update: start the data pipeline's job unless one runs or one started within COOLDOWN_S."""
+    cfg = cfg or deploy_config.load()
+    with _run_lock:   # two presses at once start one run
+        try:
+            last = last_run(get(job_url(cfg)))
+            if last["running"]:
+                return {"started": False, "why": "An update is already running.", "refresh": last}
+            age = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(last["started"].replace("Z", "+00:00"))
+                   ).total_seconds() if last["started"] else None
+            if age is not None and age < COOLDOWN_S:
+                return {"started": False, "why": f"The last update started {max(1, int(age // 60))} min ago: one an hour at most.",
+                        "refresh": last}
+            post(job_url(cfg) + ":run")
+        except Exception as e:
+            failed({"errors": {}}, "update", e)
+            return {"started": False, "why": "The update couldn't start. Try again in a few minutes."}
+        _kept["value"] = None   # the panel reads the new run on its next call
+        return {"started": True}
+
+
+ROUTES = {"/api/system": system, "POST /api/update": update}
 
 if __name__ == "__main__":  # print the panel's JSON with your own credentials' token is not supported: Cloud Run only
     print(json.dumps(build(deploy_config.load()), indent=1) if os.environ.get("K_SERVICE") else

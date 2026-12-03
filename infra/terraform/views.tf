@@ -122,3 +122,19 @@ resource "google_cloud_run_v2_service_iam_member" "views_reads_risk" {
   role     = "roles/run.viewer"
   member   = local.sa.views
 }
+
+# The website's data line and its "Run now" button (views/system.py): read the data pipeline job's last run, and start
+# it. That job only; views/system.py allows one run at a time and none within an hour of the last
+resource "google_cloud_run_v2_job_iam_member" "views_reads_refresh" {
+  location = local.region
+  name     = google_cloud_run_v2_job.refresh.name
+  role     = "roles/run.viewer"
+  member   = local.sa.views
+}
+
+resource "google_cloud_run_v2_job_iam_member" "views_runs_refresh" {
+  location = local.region
+  name     = google_cloud_run_v2_job.refresh.name
+  role     = "roles/run.invoker"
+  member   = local.sa.views
+}

@@ -95,3 +95,19 @@ button.kpi:active { transform: scale(0.98); }
 .viewer-who > span { display: grid; min-width: 0; }
 .viewer-who b { font-size: 13px; font-weight: 500; color: var(--text); }
 .viewer-who small { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a text field (search boxes, the removal date, a draft being edited): the same ground and line as the selects */
+.field { font: 13px var(--sans); color: var(--text); background: var(--pane); border: 1px solid var(--line-2); border-radius: 7px; padding: 6px 9px; max-width: 100%; }
+.field:focus-visible { outline: 2px solid var(--focus, var(--text-2)); outline-offset: 1px; }
+textarea.field { width: 100%; min-height: 160px; font: 12.5px/1.55 var(--mono); resize: vertical; }
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 12px; }
+.filters .field { flex: 1 1 240px; }
+.tick { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.tick input { accent-color: var(--text); }
+
+/* a narrow panel wraps a note's controls whole, never a label mid-word */
+.note .acts { flex-wrap: wrap; }
+.note .acts .btn, .note .acts .seg button { white-space: nowrap; }
+/* the sidebar's data line: the pipeline's last run, the next, and Run now */
+.pipe { display: grid; gap: 2px; justify-items: start; padding: 10px 0 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pipe-h { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-weight: 500; }
+.pipe .btn { margin-top: 6px; }

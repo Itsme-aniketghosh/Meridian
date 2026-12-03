@@ -776,7 +776,8 @@ def static(site, path):
 def serve(b, port, site=None, host="127.0.0.1", extra=None):
     """site: a folder to serve the website from for every path but /api (None: the server-rendered pages).
     extra: {path: function() -> dict}, JSON answers that don't read the block (no lock, not kept here): the
-    deployment's system panel (Model-Deployment/views/system.py, through --extra)."""
+    deployment's system panel (Model-Deployment/views/system.py, through --extra). A "POST <path>" key is an action
+    answered to POST only (its "Run now" button)."""
     extra = extra or {}
     site = Path(site).resolve() if site else None
 
@@ -822,6 +823,17 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
                 log(f"GET {self.path} failed:\n{traceback.format_exc()}")
                 code, body, kind = 500, "the view failed; the server log has the traceback", "text/plain; charset=utf-8"
             self.reply(code, body, kind, headers)
+
+        def do_POST(self):  # only an extra's "POST <path>" action (the website's Run now button); no block read
+            fn = extra.get("POST " + urlsplit(self.path).path.rstrip("/"))
+            if not fn:
+                return self.reply(404, "not found", "text/plain; charset=utf-8", {})
+            try:
+                code, body = 200, to_json(fn())
+            except Exception:
+                log(f"POST {self.path} failed:\n{traceback.format_exc()}")
+                code, body = 500, to_json({"started": False, "why": "the server failed; its log has the traceback"})
+            self.reply(code, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"})
 
         def log_message(self, *a):  # one line per request on stdout, like the rest of the pipeline
             log(f"{self.command} {self.path}")

@@ -46,6 +46,22 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 - [EXPO.md](Model-Deployment/EXPO.md): the ML Expo demo (Dec 8).
 - The website is [Data-Pipeline/site/](Data-Pipeline/site/) (React and Vite), served by `meridian-views` on Cloud Run.
 
+## The website, page by page
+
+Everything happens on the website: nobody needs the repo, a terminal or Jira access. On the welcome screen you pick a role (Tech lead, Senior engineer, Intern or Migration lead) and a team. The sidebar then shows only that role's pages.
+
+| Page | For | What you get | What you can do there |
+|---|---|---|---|
+| **My work** | Tech lead, Senior engineer, Intern | Your team's part of every migration. A lead sees where it's stuck and who to chase; a senior sees what to change and what's in the way; an intern gets a safe first change and what to read first | Pick **how much time you have** (an hour, an afternoon, this week) and the file list trims to fit. Open any file's checklist or a stuck migration |
+| **Overview** | Everyone but interns | A repository in five minutes: where the work is, what breaks, what to read first | **Find an area or file**, click the map, read **Start here**, hover the bug hotspots, **Export for Claude Code** (one file of facts, no names) |
+| **Retirements** | Migration lead, Tech lead | Every API being retired, stalled ones first, with each team's status and why it's stuck | **Search** APIs and repositories, filter by status, preview a migration, open it |
+| **The migration** | Opened from Retirements | Which team holds the date, and why, in the order Meridian checks the reasons | Set a **removal date** to see *On time*, *Late by N weeks* or *Won't make it at this pace*, and what each team needs a week. **Copy a note** for the team that's stuck |
+| **My team** | Opened from a migration | Your team's checklist for one API: the files, a one-line swap for each, a ticket ready to paste | **Untick files** you're not doing now: the ticket draft and the swaps follow. Copy the swaps and the draft |
+| **Ticket tools** | Tech lead, Migration lead | The tickets your tracker is missing, written from the code, and rewrites of vague ones | **Edit** a draft, switch it to **Jira, Slack or plain text**, copy it. Meridian never files or sends anything |
+| **Check a push** | Senior engineer, Intern | How carefully to review a change before merging: nine checks, and a review priority from the live model | Score a **past Spark commit**, or **make one up**: pick files, a size for each and a message, then **Score it**. It never blocks a merge |
+
+On every page, the sidebar shows **when the data pipeline last ran** and when the nightly run is due, with **Run now** to start it (one run at a time, at most one an hour).
+
 ## Run the website locally
 
 On the example data, in two terminals:

@@ -137,9 +137,13 @@ export function Table({ s, max = 12, cell }) {
 export function Texts({ s }) {
   const [copied, copy] = useCopy();
   if (!s.texts.length) return html`<p class="empty-note">Nothing to show here yet.</p>`;
-  return html`<div class="texts">${s.texts.map((t, k) => html`<${Note} key=${k} t=${t}
-    copy=${html`<${CopyBtn} text=${t.body} id=${"t" + k} label=${t.kind === "draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} copied=${copied} copy=${copy} />`} />`)}</div>`;
+  return html`<div class="texts">${s.texts.map((t, k) => html`<${Note} key=${k} t=${t} id=${"t" + k} copied=${copied} copy=${copy}
+    label=${t.kind === "draft" || t.kind === "ticket_draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} />`)}</div>`;
 }
+/* how each tracker marks a title and a bullet; people paste into their own Jira or Slack */
+const FORMATS = { plain: ["Plain", (s) => s],
+  jira: ["Jira", (s) => s.replace(/^(\s*)- /gm, "$1* ").replace(/^/, "h3. ")],
+  slack: ["Slack", (s) => s.replace(/^(\s*)- /gm, "$1• ").replace(/^(.+)/, "*$1*")] };
 /* a line listing many call sites ("a/b.py:4, a/b.py:18, c.py:2, …") reads as one line per file */
 export function bySite(body) {
   return body.split("\n").map((line) => {
@@ -150,15 +154,27 @@ export function bySite(body) {
     return [...files].map(([f, ls]) => `${m[1] || ""}${f}: line${ls.length > 1 ? "s" : ""} ${ls.join(", ")}`).join("\n");
   }).join("\n");
 }
-/* a long text shows its first lines; Copy always takes the text exactly as stored */
+/* a long text shows its first lines. A draft or rewrite can be edited and formatted, and Copy takes exactly what
+   it shows; any other note copies the text as stored */
 const LINES = 10;
-export function Note({ t, copy }) {
+export function Note({ t, id, label, copied, copy }) {
   const [all, setAll] = useState(false);
-  const lines = bySite(t.body).split("\n"), long = lines.length > LINES;
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState(null);
+  const [fmt, setFmt] = useState("plain");
+  useEffect(() => { setText(null); setEdit(false); }, [t.body]);   // a parent's filter replaces the body: drop the old edit
+  const draft = ["draft", "ticket_draft", "rewrite"].includes(t.kind);
+  const src = text ?? bySite(t.body), out = draft ? FORMATS[fmt][1](src) : t.body;
+  const lines = (draft ? out : bySite(t.body)).split("\n"), long = lines.length > LINES;
   return html`<div class="note">
-    <div class="body">${long && !all ? lines.slice(0, LINES).join("\n") + `\n… and ${lines.length - LINES} more lines` : lines.join("\n")}</div>
+    ${edit ? html`<textarea class="field" aria-label=${label.replace("Copy ", "Edit ")} value=${src} onChange=${(e) => setText(e.target.value)} />`
+      : html`<div class="body">${long && !all ? lines.slice(0, LINES).join("\n") + `\n… and ${lines.length - LINES} more lines` : lines.join("\n")}</div>`}
     ${t.team ? html`<div class="src">For ${t.team}</div>` : null}
-    <div class="acts">${copy}${long ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
+    <div class="acts"><${CopyBtn} text=${out} id=${id} label=${label} copied=${copied} copy=${copy} />
+      ${draft ? html`<button class="btn ghost" onClick=${() => setEdit(!edit)}>${edit ? "Done" : "Edit"}</button>
+        <div class="seg" role="group" aria-label="Format">${Object.entries(FORMATS).map(([k, [l]]) =>
+          html`<button key=${k} aria-pressed=${fmt === k} onClick=${() => setFmt(k)}>${l}</button>`)}</div>` : null}
+      ${long && !edit ? html`<button class="btn ghost" onClick=${() => setAll(!all)}>${all ? "Show less" : "Show all"}</button>` : null}</div></div>`;
 }
 export function Diffs({ s }) {
   const [copied, copy] = useCopy();
