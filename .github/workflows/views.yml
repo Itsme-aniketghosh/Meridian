@@ -19,6 +19,7 @@ on:
       - ".github/workflows/views.yml"
       - "Model-Deployment/views/**"
       - "Model-Deployment/views_smoke.py"
+      - "Model-Deployment/views_warm.py"
       - "Model-Deployment/notify.py"
       - "Model-Deployment/traffic.py"
       - "Model-Deployment/deploy.toml"
@@ -59,7 +60,7 @@ jobs:
         run: |
           python -m pip install --quiet pyyaml==6.0.3 flake8==7.4.1
           python -m unittest discover -s Model-Deployment/tests -p "test_views_deploy.py" -v
-          python -m flake8 --max-line-length 120 Model-Deployment/views_smoke.py Model-Deployment/notify.py
+          python -m flake8 --max-line-length 120 Model-Deployment/views_smoke.py Model-Deployment/views_warm.py Model-Deployment/notify.py
 
       - name: Names from deploy.toml (D4)
         id: cfg
@@ -205,6 +206,12 @@ jobs:
             --run-id "${{ steps.cfg.outputs.run_id }}" --github-output "$GITHUB_OUTPUT" || {
             echo "::error::the service fails its smoke test after the move to 100%: rolling back to ${{ steps.revision.outputs.previous_revision }}"
             exit 1; }
+
+      # Each page the website asks for, opened once, so the first visitor doesn't wait while it's built. Never fails
+      - name: Warm the pages (main)
+        if: steps.smoke_live.outcome == 'success'
+        continue-on-error: true
+        run: python Model-Deployment/views_warm.py --url "${{ steps.traffic.outputs.url }}"
 
       # Rollback: all traffic back, by name, to the revision that served before; the new one stays at 0% for a look
       - name: Roll back to the revision that served before (main)

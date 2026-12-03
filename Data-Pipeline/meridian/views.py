@@ -39,6 +39,8 @@ server answers one request at a time (a lock): parallel requests would re-aim ea
 """
 import argparse
 import base64
+import functools
+import gzip
 import hashlib
 import html
 import http.server
@@ -762,6 +764,15 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".woff2": "font/woff2", ".json": "application/json; charset=utf-8"}
 
 
+ZIPPED = ("text/", "application/json", "image/svg+xml")
+
+
+@functools.lru_cache(maxsize=256)
+def gzipped(data):
+    """data gzipped, kept: the site's files and the views' answers never change while the server runs."""
+    return gzip.compress(data, compresslevel=6, mtime=0)
+
+
 def static(site, path):
     """(code, bytes, content type, headers) for a GET of the website in `site` (a resolved folder). A path that
     leaves the folder is refused; one that names no file gets index.html (the single-page app routes it)."""
@@ -773,7 +784,12 @@ def static(site, path):
         target = site / "index.html"
     if not target.is_file():
         return 404, b"no index.html in the site", "text/plain; charset=utf-8", {}
-    extra = {"Cache-Control": "no-cache"} if target.name == "index.html" else {}
+    if target.name == "index.html":
+        extra = {"Cache-Control": "no-cache"}
+    elif rel.startswith(("assets/", "fonts/")):  # Vite names each asset by its content, and the fonts never change
+        extra = {"Cache-Control": "public, max-age=31536000, immutable"}
+    else:
+        extra = {}
     return 200, target.read_bytes(), TYPES.get(target.suffix.lower(), "application/octet-stream"), extra
 
 
@@ -860,6 +876,10 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
 
         def reply(self, code, body, kind, headers):
             data = body.encode("utf-8") if isinstance(body, str) else body
+            if kind.startswith(ZIPPED):
+                headers = {**headers, "Vary": "Accept-Encoding"}
+                if len(data) > 1024 and "gzip" in self.headers.get("Accept-Encoding", ""):
+                    data, headers = gzipped(data), {**headers, "Content-Encoding": "gzip"}
             self.send_response(code)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
@@ -879,22 +899,13 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
                 elif url.path.rstrip("/") == "/api/export":
                     key = canonical(self.path)
                     args = {k: v[0] for k, v in parse_qs(urlsplit(key).query).items()}
-                    with lock:
-                        if key not in answers:
-                            name, text = export(b, args.get("repo"), args.get("agent", "claude"))
-                            remember(key, (text, name))
-                        body, name = answers[key]
+                    name, body = kept(key, lambda: export(b, args.get("repo"), args.get("agent", "claude")))
                     code, kind = 200, "text/markdown; charset=utf-8"
                     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
                 else:
                     key = canonical(self.path)
-                    with lock:  # one request at a time: see the module docstring
-                        if key not in answers:
-                            v, as_json = route(b, key)
-                            remember(key, (to_json(v), "application/json; charset=utf-8") if as_json else
-                                     (to_html(v), "text/html; charset=utf-8"))
-                        body, kind = answers[key]
-                        code = 200
+                    body, kind = kept(key, lambda: view(key))
+                    code = 200
             except NotFound as e:
                 code, body, kind = 404, str(e), "text/plain; charset=utf-8"
             except Exception:  # any other failure is a 500, never a dropped connection
@@ -908,10 +919,23 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
     lock = threading.Lock()
     answers = {}  # path -> (body, kind or filename): the block is read-only, so a path's answer never changes
 
-    def remember(path, answer):
-        if len(answers) >= 2048:  # shortcut: forget everything at a cap, so odd query strings can't grow it unbounded
-            answers.clear()
-        answers[path] = answer
+    def kept(key, build):
+        """The answer kept for key, else build() it under the lock (one at a time: see the module docstring). A kept
+        answer never waits for the lock, so a slow first build (an export takes seconds) holds up no one else."""
+        hit = answers.get(key)
+        if hit is None:
+            with lock:
+                hit = answers.get(key)
+                if hit is None:
+                    hit = build()
+                    if len(answers) >= 2048:  # shortcut: forget everything at a cap, so the dict can't grow unbounded
+                        answers.clear()
+                    answers[key] = hit
+        return hit
+
+    def view(key):
+        v, as_json = route(b, key)
+        return (to_json(v), "application/json; charset=utf-8") if as_json else (to_html(v), "text/html; charset=utf-8")
 
     srv = http.server.ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True

@@ -92,7 +92,7 @@ Everything the earlier version of this file asked of each owner is merged:
 | Dec 3–5 | The report's last TODOs: one by-hand refresh run with retrain on, for the "retrain triggered" Slack message (Utkarsh); a screenshot of the dashboard's top row and of one fired alert (Rochan, Vishwa); the phase's real spend from the billing page (Rochan); the fresh-project result (whoever runs it) | as named |
 | Dec 6 | The walk-through video (above), together: each person records the part they built | everyone |
 | Dec 7 | Submit. The rehearsal on the live URL, everyone on their part of the demo | everyone |
-| Dec 7, evening | Warm instances: `[warm] instances = 1` in `deploy.toml`, then apply. Check both `meridian-risk` and `meridian-views` answer at once | Rochan |
+| Dec 7, evening | Warm instances: `[warm] instances = 1` in `deploy.toml`, then apply. Check both `meridian-risk` and `meridian-views` answer at once, then open every page once: `python Model-Deployment/views_warm.py --url https://meridian-views-541739670966.us-east1.run.app` (under a minute; then no visitor waits for a page to be built) | Rochan |
 | Dec 8, 2 pm | `[warm] instances = 0` again, then apply | Rochan |
 
 Not before the expo: C4's live matches (count them once the views have served visitors), C2's gate line lists, and skipping a just-rolled-back champion.
