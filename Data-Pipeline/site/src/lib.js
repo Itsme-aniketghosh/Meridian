@@ -141,7 +141,7 @@ export function Texts({ s }) {
     label=${t.kind === "draft" || t.kind === "ticket_draft" ? "Copy draft" : t.kind === "rewrite" ? "Copy rewrite" : "Copy"} />`)}</div>`;
 }
 /* how each tracker marks a title and a bullet; people paste into their own Jira or Slack */
-const FORMATS = { plain: ["Plain", (s) => s],
+export const FORMATS = { plain: ["Plain", (s) => s],
   jira: ["Jira", (s) => s.replace(/^(\s*)- /gm, "$1* ").replace(/^/, "h3. ")],
   slack: ["Slack", (s) => s.replace(/^(\s*)- /gm, "$1• ").replace(/^(.+)/, "*$1*")] };
 /* a line listing many call sites ("a/b.py:4, a/b.py:18, c.py:2, …") reads as one line per file */

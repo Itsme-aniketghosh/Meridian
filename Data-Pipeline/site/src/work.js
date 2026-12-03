@@ -28,10 +28,19 @@ async function few(items, f, n = 6) {
   return out;
 }
 
-export function loadTeams() {
-  if (!index) index = (async () => {
+/* every retiring API with its owner view, read once per visit: My work's teams and Retirements' next steps share it */
+let owned = null;
+export function loadOwners() {
+  if (!owned) owned = (async () => {
     const scopes = recs(sec(await get("/api/scopes"), "Retiring APIs"));
     const owners = await few(scopes, (s) => get(`/api/owner/${encodeURIComponent(s.symbol)}` + qs({ repo: s.repo })));
+    return { scopes, owners };
+  })().catch((e) => { owned = null; throw e; });
+  return owned;
+}
+export function loadTeams() {
+  if (!index) index = (async () => {
+    const { scopes, owners } = await loadOwners();
     const teams = {};
     scopes.forEach((s, i) => { for (const t of recs(sec(owners[i], "Per team"))) (teams[t.team] = teams[t.team] || []).push({ symbol: s.symbol, repo: s.repo, ...t }); });
     return teams;
@@ -73,9 +82,11 @@ export function teamGroups(teams) {
 }
 
 const Kpi = ({ v, l, sub }) => html`<div class="kpi"><b>${v}</b><span>${l}</span>${sub ? html`<small>${sub}</small>` : null}</div>`;
-const Row = ({ dot, title, detail, act, onClick }) => html`<button class="row att" onClick=${onClick}>
+/* a row that goes somewhere; without onClick it only reads (a role that has no page to send it to) */
+const Row = ({ dot, title, detail, act, onClick }) => onClick ? html`<button class="row att" onClick=${onClick}>
   <span class=${"dot " + dot} aria-hidden="true"></span><span style=${{ minWidth: 0 }}><span class="name">${title}</span>${detail ? html`<span class="sub">${detail}</span>` : null}</span>
-  <span class="att-act">${act}<${Icon} d=${IC.arrow} size=${12} /></span></button>`;
+  <span class="att-act">${act}<${Icon} d=${IC.arrow} size=${12} /></span></button>`
+  : html`<div class="row att still"><span class=${"dot " + dot} aria-hidden="true"></span><span style=${{ minWidth: 0 }}><span class="name">${title}</span>${detail ? html`<span class="sub">${detail}</span>` : null}</span><span></span></div>`;
 /* "how much time do you have?": calls a budget holds at about 10 minutes a call; Everything has no limit */
 const TIME = [["An hour", 6, "in an hour"], ["An afternoon", 24, "in an afternoon"], ["This week", 150, "this week"], ["Everything", Infinity]];
 /* the files that fit, in the list's order, skipping one too big for what's left; never empty, so the smallest file shows */
@@ -152,7 +163,7 @@ export function MyWork({ go, params, team, level }) {
         ${blockedBy.slice(0, 3).map((b, k) => html`<${Row} key=${"w" + k} dot="wait" title=${html`Blocked by ${b["blocker's team"]}`} detail=${html`<code>${b["call site"]}</code> waits on <code>${b["blocker's path"]}</code>`} act="Open the list" onClick=${() => openTeam(b.api)} />`)}
       </div>${wait}</section>
     <section class="card"><div class="card-h"><h2>Track the work</h2><small>Tickets for these call sites</small></div>
-      <div class="list"><${Row} dot="" title="Fix vague tickets and draft the missing ones" detail="Rewrites and drafts from what Meridian knows about your code" act="Ticket tools" onClick=${() => go("tickets", { symbol: apis[0].symbol, repo: apis[0].repo })} /></div></section>
+      <div class="list"><${Row} dot="" title="Raise the tickets your team is missing" detail="Written from the code, with every file and line; copy one into Jira or Slack" act="Raise a ticket" onClick=${() => go("tickets", { symbol: apis[0].symbol, repo: apis[0].repo })} /></div></section>
   </div>`;
 
   const most = fit(files.sort((a, b) => b.calls - a.calls), budget, 10);
@@ -181,11 +192,12 @@ export function MyWork({ go, params, team, level }) {
       <${Time} budget=${budget} setBudget=${setBudget} shown=${easy} />
       <div class="list">${easy.map((f, k) => html`<${Row} key=${k} dot="" title=${html`<code>${f.path}</code>`} detail=${`${n(f.calls)} ${f.calls === 1 ? "call" : "calls"} to replace`} act="Open" onClick=${() => openTeam(f.api)} />`)}</div>${wait}
       ${ready && !easy.length ? html`<p class="empty-note">Every file here has bug history. Pair with someone on your team for your first change.</p>` : null}</section>
-    <${StartHere} repo=${apis[0].repo} files=${files} go=${go} />
+    <${StartHere} repo=${apis[0].repo} files=${files} go=${LEVELS[level] && LEVELS[level].nav.includes("home") ? go : null} />
   </div>`;
 }
 
-/* the files the team's area changes most: what to read before a first change */
+/* the files the team's area changes most: what to read before a first change. go is null for a role without the
+   Overview page (an intern): the files are a reading list, with no way into the whole repository's map */
 function StartHere({ repo, files, go }) {
   const { data: v } = useApi("/api/home" + qs({ repo }));
   const area = useMemo(() => {
@@ -200,5 +212,5 @@ function StartHere({ repo, files, go }) {
   }, [v, files.length]);
   if (!area || !area.files.length) return null;
   return html`<section class="card attention"><div class="card-h"><h2>Start here</h2><small>${area.mine ? "The files your area changes most" : "Your area is quiet: the files this repository changes most"} · read these first</small></div>
-    <div class="list">${area.files.map((s, k) => html`<${Row} key=${k} dot="" title=${html`<code>${s.path}</code>`} detail=${`${n(s["changes in the last 90 days"])} changes in the last 90 days`} act="See the area" onClick=${() => go("home", { repo })} />`)}</div></section>`;
+    <div class="list">${area.files.map((s, k) => html`<${Row} key=${k} dot="" title=${html`<code>${s.path}</code>`} detail=${`${n(s["changes in the last 90 days"])} changes in the last 90 days`} act="See the area" onClick=${go ? () => go("home", { repo }) : null} />`)}</div></section>`;
 }
