@@ -302,7 +302,7 @@ Small, consistent corners: 4px kbd, 5px tags, 6px nav items and the focus ring, 
 - **Do** collapse long notes and long tables behind a ghost "Show all", and let Copy take everything.
 - **Do** name teams and services; never say how a text was produced.
 - **Do** carry the wordmark (`public/logo.png`, white on transparent, inverted on light) as the brand mark wherever there is room for it.
-- **Do** use the M mark where the wordmark can't be read: the favicon and home-screen icon (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`: the wordmark's M on a graphite tile, its three circuit nodes in periwinkle) and `public/mark.svg` (the white M alone, for small spaces). One wordmark per screen: the welcome's header carries it, so the picture's Meridian slab carries the M. The picture is greys like everything else (no glow, no gradient, no per-part colour) and is left out on phones, where its labels would fall under 12px.
+- **Do** use the M mark where the wordmark can't be read: the favicon and home-screen icon (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`: the wordmark's M on a graphite tile, its three circuit nodes in periwinkle) and `public/mark.svg` (the white M alone, for small spaces). In the top left (the sidebar and the welcome's header) the M leads the wordmark at the same height, 8px apart: `Logo` in `lib.js`. One wordmark per screen: the header carries it, so the welcome picture's Meridian slab carries the M alone. The picture is greys like everything else (no glow, no gradient, no per-part colour) and is left out on phones, where its labels would fall under 12px.
 
 ### Don't:
 - **Don't** render a person's name anywhere; teams, never people.

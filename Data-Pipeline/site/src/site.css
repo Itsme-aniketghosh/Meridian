@@ -2,6 +2,8 @@
 
 /* the wordmark is white on transparent: dark-ink it on the light theme */
 .logo { display: block; height: auto; max-width: 100%; }
+.lockup { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.lockup .logo { flex: none; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .logo { filter: invert(1); } }
 :root[data-theme="light"] .logo { filter: invert(1); }
 .ws { text-decoration: none; padding: 6px 8px 10px; }
