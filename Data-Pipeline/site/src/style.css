@@ -111,6 +111,7 @@ kbd { font: 500 12px var(--mono); color: var(--text-3); border: 1px solid var(--
 .row:active { background: var(--select); }
 .row[aria-current="true"] { background: var(--select); }
 .c-team { grid-template-columns: minmax(0, 1.4fr) 56px minmax(120px, 1fr) minmax(0, 1.6fr); }
+.c-team.no-wait { grid-template-columns: minmax(0, 1.4fr) 56px minmax(120px, 1fr); }   /* no team waits on another: no column for it */
 
 .name { font-weight: 500; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { display: block; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

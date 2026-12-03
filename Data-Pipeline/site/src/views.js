@@ -22,7 +22,7 @@ export function Retirements({ go, params }) {
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${sc.meta} />
-      <${Head} title="Retirements" sub="Every API being retired, who still calls it, and the cross-team work around it.">
+      <${Head} title="Retirements" sub="Every API being retired, who still calls it, and who's stuck.">
         <div class="figures"><${Fig} v=${n(rows.length)} l="APIs being retired" /><${Fig} v=${n(total)} l="call sites left" /></div></${Head}>
       <div class="section"><div class="section-h"><h2>APIs</h2><small>Most call sites first · J / K to move · Enter opens the migration</small></div>
         <div class="list">
@@ -36,17 +36,24 @@ export function Retirements({ go, params }) {
     <aside class="peek" aria-live="polite">${m ? html`<${StaffPeek} key=${m.repo + m.symbol} m=${m} go=${go} />` : null}</aside>
   </div>`;
 }
+/* the migration in brief, to choose which one to open: who's stuck and why. The ticket audit (untracked call sites,
+   unconnected teams) listed every call site by id when a repo has no tracker; its drafts live in Ticket tools */
 function StaffPeek({ m, go }) {
-  const { data: v, error, loading } = useApi("/api/staff" + qs({ repo: m.repo, symbol: m.symbol }));
-  const [more, setMore] = useState(false);
+  const { data: v, error, loading } = useApi(`/api/owner/${encodeURIComponent(m.symbol)}` + qs({ repo: m.repo }));
+  const teams = (v ? recs(sec(v, "Per team")) : []).sort((a, b) => (a.status !== "STALLED") - (b.status !== "STALLED") || b.left - a.left), done = v ? recs(sec(v, "Done"))[0] || {} : {}, eta = v ? recs(sec(v, "ETA"))[0] || {} : {};
+  const why = Object.fromEntries(((v && sec(v, "Possible reasons, for each stalled team")) || { texts: [] }).texts
+    .map((t) => [t.team, ((t.facts && t.facts.reasons) || []).map((r) => r.reason).join(" · ")]));
   return html`<div class="peek-in">
-    <div class="pk-title"><h2><code>${m.symbol}</code> <span class="muted mono" style=${{ fontSize: "13px", fontWeight: 400 }}>· ${m.repo}</span></h2></div>
+    <div class="pk-title"><h2><code>${m.symbol}</code> <span class="muted mono" style=${{ fontSize: "13px", fontWeight: 400 }}>· ${m.repo}</span></h2>
+      ${v ? html`<span class="sub">${n(done.removed)} of ${n(done["call sites"])} call sites removed · ${eta["estimated done"] ? `done by ${fmt(eta["estimated done"])}` : "no ETA yet"}</span>` : null}</div>
     <div class="acts" style=${{ flexWrap: "wrap" }}><button class="btn" onClick=${() => go("owner", { symbol: m.symbol, repo: m.repo })}>Open the migration <kbd>↵</kbd></button>
       <button class="btn ghost" onClick=${() => go("tickets", { repo: m.repo, symbol: m.symbol })}>Ticket tools</button></div>
     ${loading ? html`<${Loading} what="Loading this API" />` : error ? html`<${Failed} error=${error} />` : html`
-      ${v.meta.data === "fixture" ? html`<${DataLine} meta=${v.meta} />` : null}
-      ${v.sections.filter((s) => s.title !== "Link coverage" && (s.rows ? s.rows.length || more : true)).map((s) => html`<${Section} key=${s.title} s=${s} max=${6} />`)}
-      ${v.sections.some((s) => s.rows && !s.rows.length) ? html`<button class="btn ghost" onClick=${() => setMore(!more)}>${more ? "Hide empty checks" : `Show the ${v.sections.filter((s) => s.rows && !s.rows.length).length} checks with nothing to report`}</button>` : null}`}
+      <div class="section"><div class="section-h"><h2>Teams</h2><small>Stalled first, then the most call sites left</small></div>
+        <div class="list">${teams.slice(0, 6).map((t) => html`<div class="row" key=${t.team} style=${{ cursor: "default", display: "grid", gridTemplateColumns: "1fr auto auto", gap: "12px" }}>
+          <span style=${{ minWidth: 0 }}><span class="name">${short(t.team)}</span>${why[t.team] ? html`<span class="sub" style=${{ whiteSpace: "normal" }}>${why[t.team]}</span>` : null}</span>
+          <span class="r">${n(t.left)} left</span><${Status} s=${t.status} /></div>`)}
+        ${teams.length > 6 ? html`<p class="sub">and ${n(teams.length - 6)} more in the migration</p>` : null}</div></div>`}
   </div>`;
 }
 
@@ -66,7 +73,7 @@ export function Migration({ go, params }) {
   if (!path || loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const done = recs(sec(v, "Done"))[0] || {}, eta = recs(sec(v, "ETA"))[0] || {};
-  const t = teams[Math.min(i, teams.length - 1)];
+  const t = teams[Math.min(i, teams.length - 1)], wait = teams.some((x) => x["waiting on"]) ? "" : " no-wait";
   const text = t && reasons ? reasons.texts.find((x) => x.team === t.team || x.target === t.team) : null;
   return html`<div class="content">
     <div class="list-col">
@@ -78,14 +85,11 @@ export function Migration({ go, params }) {
         <${Fig} v=${n(teams.filter((x) => x.status === "STALLED").length)} l=${teams.filter((x) => x.status === "STALLED").length === 1 ? "team stalled" : "teams stalled"} />
       </div>
       <div class="section"><div class="section-h"><h2>Teams</h2><small>J / K to move · Enter opens the team's list</small></div>
-        <div class="list"><div class="cols c-team" aria-hidden="true"><span>Team</span><span class="r">Left</span><span>Status</span><span>Waiting on</span></div>
-          ${teams.map((x, idx) => html`<button key=${x.team} class="row c-team" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => openTeam(idx)}>
-            <span style=${{ minWidth: 0 }}><span class="name">${x.team}</span><span class="sub">${n(x.risky)} in bug-prone files</span></span>
+        <div class="list"><div class=${"cols c-team" + wait} aria-hidden="true"><span>Team</span><span class="r">Left</span><span>Status</span>${wait ? null : html`<span>Waiting on</span>`}</div>
+          ${teams.map((x, idx) => html`<button key=${x.team} class=${"row c-team" + wait} aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => openTeam(idx)}>
+            <span style=${{ minWidth: 0 }}><span class="name">${x.team}</span>${x.risky ? html`<span class="sub">${n(x.risky)} in bug-prone files</span>` : null}</span>
             <span class="r">${n(x.left)}</span><${Status} s=${x.status} since=${x["days since a change"] != null ? `${n(x["days since a change"])}d` : ""} />
-            <span class="sub" style=${{ whiteSpace: "normal" }}>${x["waiting on"] || "–"}</span></button>`)}</div></div>
-      <div class="section"><div class="section-h"><h2>Will it leave on time?</h2></div>
-        <p class="empty-note">Not enough history yet to draw a burn-down: it needs the call sites removed over a few weeks.</p></div>
-    </div>
+            ${wait ? null : html`<span class="sub" style=${{ whiteSpace: "normal" }}>${x["waiting on"] || "–"}</span>`}</button>`)}</div></div>    </div>
     <aside class="peek" aria-live="polite">${t ? html`<div class="peek-in" key=${t.team}>
       <div class="pk-title"><${Status} s=${t.status} /><h2>${t.team}</h2><span class="sub">${n(t.left)} call sites left${t["days since a change"] != null ? ` · no change in ${n(t["days since a change"])} days` : ""}</span></div>
       ${text ? html`<${Reasons} t=${text} />` : html`<p class="note">${t.status === "STALLED" ? "No reasons stored for this team." : `${t.team} isn't stalled, so there are no reasons to rank.`}</p>`}
@@ -102,8 +106,7 @@ function Reasons({ t }) {
   return html`<div>
     ${list.length ? html`<div class="reasons">${list.map((r, k) => html`<div class="reason" key=${r.reason}><div class="reason-h"><span style=${{ color: "var(--text)" }}>${k + 1}. ${r.reason}</span><span class="muted">${n(r.evidence)} ${r.evidence === 1 ? "piece" : "pieces"} of evidence</span></div></div>`)}
       <p class="sub" style=${{ whiteSpace: "normal" }}>In the order Meridian checks them: reasons, not likelihoods.</p></div>` : null}
-    <div class="note"><div class="body">${plain(t.body)}</div>
-      <div class="acts"><${CopyBtn} text=${plain(t.body)} id="note" label="Copy note" copied=${copied} copy=${copy} /></div></div>
+    <div class="acts" style=${{ marginTop: "8px" }}><${CopyBtn} text=${plain(t.body)} id="note" label="Copy note for the team" copied=${copied} copy=${copy} /></div>
   </div>`;
 }
 
