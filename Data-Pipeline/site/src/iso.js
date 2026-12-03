@@ -1,8 +1,8 @@
 /* The welcome screen's picture: how Meridian works, as three stacked slabs in a 2:1 isometric view. The codebase and
    the tickets feed Meridian, and Meridian answers four questions. A diagram of the idea, not data: there are no
    numbers, and the lines drawn on the slabs are decoration. Hover or focus a part to light what it connects to and
-   read what it does. */
-import React, { useState } from "react";
+   read what it does. Greys only, like the rest of the site: the slabs are told apart by their labels, not by colour. */
+import { useState } from "react";
 import { html } from "./lib.js";
 
 /* a slab's face has two axes: u runs up-right, v runs down-right (2:1 dimetric, the usual "isometric" pixel angle) */
@@ -48,13 +48,13 @@ const S_CODE = slab(CODE), S_CORE = slab(CORE), S_TIX = slab(TIX);
 
 const PILL = { x: 452, w: 200, h: 50, dot: 440 };
 const OUT = [
-  { id: "o1", label: "API Ownership", y: 142, icon: ["M6 7.5a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z", "M1.75 13.25c.45-2.1 2.1-3.25 4.25-3.25s3.8 1.15 4.25 3.25", "M10.75 3.1a2.25 2.25 0 0 1 0 4.3", "M12.25 10.2c1.1.4 1.8 1.4 2 3.05"],
+  { id: "o1", label: "API ownership", y: 142, icon: ["M6 7.5a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z", "M1.75 13.25c.45-2.1 2.1-3.25 4.25-3.25s3.8 1.15 4.25 3.25", "M10.75 3.1a2.25 2.25 0 0 1 0 4.3", "M12.25 10.2c1.1.4 1.8 1.4 2 3.05"],
     tip: "Which team owns each file that still calls an API being retired." },
-  { id: "o2", label: "Migration Impact", y: 228, icon: ["M4.5 5.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M4.5 5.5v8", "M11.5 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M11.5 6.5c0 3-7 3-7 5.5"],
+  { id: "o2", label: "Migration impact", y: 228, icon: ["M4.5 5.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M4.5 5.5v8", "M11.5 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z", "M11.5 6.5c0 3-7 3-7 5.5"],
     tip: "How many call sites are left, and how risky each change is." },
-  { id: "o3", label: "Team Assignments", y: 314, icon: ["M6 4h8", "M6 8h8", "M6 12h8", "M2.5 4h.01", "M2.5 8h.01", "M2.5 12h.01"],
+  { id: "o3", label: "Team assignments", y: 314, icon: ["M6 4h8", "M6 8h8", "M6 12h8", "M2.5 4h.01", "M2.5 8h.01", "M2.5 12h.01"],
     tip: "Each team's part of the migration, API by API." },
-  { id: "o4", label: "Blockers & Risks", y: 400, icon: ["M8 2.25l6.25 11H1.75z", "M8 6.5v3", "M8 11.4v.01"],
+  { id: "o4", label: "Blockers and risks", y: 400, icon: ["M8 2.25l6.25 11H1.75z", "M8 6.5v3", "M8 11.4v.01"],
     tip: "Which teams wait on each other, and why the work stalled." },
 ];
 /* the answers leave Meridian's right-hand corner, fanned a little */
@@ -64,7 +64,7 @@ const starts = [[-30, -6], [-14, 4], [-14, 18], [-34, 30]].map(([dx, dy]) => [co
 const NODES = {
   code: { name: "Codebase", tip: "Every call site of a retiring API, found in the code and its git history.", at: [342, 70], align: "right" },
   core: { name: "Meridian", tip: "Joins code, git and tickets into one dated map that only grows.", at: [186, 404], align: "below" },
-  tix: { name: "Tickets & Issues", tip: "Jira and GitLab tickets, matched to the commits and files they touch.", at: [342, 470], align: "right" },
+  tix: { name: "Tickets", tip: "Jira and GitLab tickets, matched to the commits and files they touch.", at: [342, 470], align: "right" },
   ...Object.fromEntries(OUT.map((o) => [o.id, { name: o.label, tip: o.tip, at: [PILL.x - 26, o.y], align: "left" }])),
 };
 const outIds = OUT.map((o) => o.id);
@@ -82,11 +82,9 @@ function Slab({ id, s, kind, hov, setHov, children, delay }) {
   const rel = related(hov), dim = rel && !rel.has(id);
   return html`<g className=${"iso-slab iso-in " + kind + (hov === id ? " on" : "") + (dim ? " dim" : "")} style=${{ "--d": delay + "ms" }}
     role="img" aria-label=${NODES[id].name + ": " + NODES[id].tip} ...${hoverable(id, setHov)}>
-    <path className="iso-shadow" d=${s.baseD} transform="translate(0 16)" />
-    <path className="iso-contact" d=${s.baseD} transform="translate(0 4)" />
-    <path className="iso-side" d=${s.sideD} fill=${`url(#iso-side-${kind})`} />
+    <path className="iso-side" d=${s.sideD} />
     <path className="iso-seam" d=${s.seamD} />
-    <path className="iso-top" d=${s.topD} fill=${`url(#iso-top-${kind})`} />
+    <path className="iso-top" d=${s.topD} />
     <path className="iso-edge" d=${s.topD} />
     <path className="iso-rim" d=${s.rimD} />
     ${children}
@@ -95,9 +93,7 @@ function Slab({ id, s, kind, hov, setHov, children, delay }) {
 
 function Beam({ b: [x, y1, y2], kind, lit, delay }) {
   return html`<g className=${"iso-beam-g " + kind + (lit ? "" : " dim")}>
-    <line className="iso-beam-glow" x1=${x} x2=${x} y1=${f1(y1)} y2=${f1(y2)} />
     <line className="iso-beam iso-draw" style=${{ "--d": delay + "ms" }} x1=${x} x2=${x} y1=${f1(y1)} y2=${f1(y2)} pathLength="1" />
-    <line className="iso-pulse" style=${{ "--d": delay + 600 + "ms" }} x1=${x} x2=${x} y1=${f1(y1)} y2=${f1(y2)} pathLength="1" />
     <circle className="iso-dot" cx=${x} cy=${f1(y1)} r="2.4" /><circle className="iso-dot" cx=${x} cy=${f1(y2)} r="3" /></g>`;
 }
 
@@ -113,26 +109,13 @@ export function Isometric() {
   const tip = hov && NODES[hov];
   return html`<div className="iso" onPointerLeave=${() => setHov(null)}>
     <svg viewBox=${`0 0 ${W} ${H}`} role="group" aria-label="How Meridian works: the codebase and the tickets feed Meridian, which shows API ownership, migration impact, team assignments, and blockers and risks">
-      <defs>
-        <pattern id="iso-dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" className="iso-dotgrid" /></pattern>
-        <radialGradient id="iso-fade" cx="30%" cy="52%" r="58%"><stop offset="0" stopColor="#fff" stopOpacity=".9" /><stop offset=".55" stopColor="#fff" stopOpacity=".45" /><stop offset="1" stopColor="#fff" stopOpacity="0" /></radialGradient>
-        <mask id="iso-mask"><rect width=${W} height=${H} fill="url(#iso-fade)" /></mask>
-        <radialGradient id="iso-glow"><stop offset="0" className="g-glow" /><stop offset="1" className="g-glow" stopOpacity="0" /></radialGradient>
-        ${["code", "core", "tix"].map((k) => html`<${React.Fragment} key=${k}>
-          <linearGradient id=${"iso-top-" + k} x1="0" y1="0" x2="1" y2="1"><stop offset="0" className=${"g-" + k + "-t0"} /><stop offset="1" className=${"g-" + k + "-t1"} /></linearGradient>
-          <linearGradient id=${"iso-side-" + k} x1="0" y1="0" x2="1" y2="0"><stop offset="0" className=${"g-" + k + "-s0"} /><stop offset="1" className=${"g-" + k + "-s1"} /></linearGradient>
-        </${React.Fragment}>`)}
-        <linearGradient id="iso-wire" gradientUnits="userSpaceOnUse" x1=${corner[0] - 40} y1="0" x2=${PILL.dot} y2="0"><stop offset="0" className="g-wire0" /><stop offset="1" className="g-wire1" /></linearGradient>
-      </defs>
 
-      <rect className="iso-grid" width=${W} height=${H} fill="url(#iso-dots)" mask="url(#iso-mask)" />
-      <ellipse className="iso-amb" cx=${CORE.cx + 20} cy=${CORE.cy} rx="300" ry="250" fill="url(#iso-glow)" />
 
       <${Slab} id="tix" s=${S_TIX} kind="tix" hov=${hov} setHov=${setHov} delay=${240}>
         <g transform=${onFace(TIX)} className="iso-face">
           <g transform="translate(-84 -44) scale(.9)">
             <path className="fc-ic" d="M1 3.5h18v3a2.5 2.5 0 0 0 0 5v3H1v-3a2.5 2.5 0 0 0 0-5Z M8 8.5l2 2 3.5-4" /></g>
-          <text className="iso-label" x="-58" y="-31">Tickets & Issues</text>
+          <text className="iso-label" x="-58" y="-31">Tickets</text>
           <${Rows} widths=${[96, 120, 72]} />
         </g>
       </${Slab}>
@@ -141,7 +124,6 @@ export function Isometric() {
       <${Slab} id="core" s=${S_CORE} kind="core" hov=${hov} setHov=${setHov} delay=${120}>
         <g transform=${onFace(CORE)} className="iso-face">
           <path className="core-inset" d=${d(rrect(CORE.U - 14, CORE.V - 14, 14))} />
-          <ellipse className="core-halo" rx="92" ry="34" />
           <image className="iso-logo" href="/logo.png" x="-84" y="-11.75" width="168" height="23.5" preserveAspectRatio="xMidYMid meet" />
         </g>
       </${Slab}>
@@ -158,9 +140,7 @@ export function Isometric() {
       ${OUT.map((o, k) => { const [sx, sy] = starts[k], ex = PILL.dot, ey = o.y, lit = litEdge("core", o.id);
         const p = `M${f1(sx)},${f1(sy)} C${f1(sx + 60)},${f1(sy + (ey - sy) * 0.08)} ${ex - 50},${ey} ${ex},${ey}`;
         return html`<g key=${o.id} className=${"iso-wire" + (lit ? "" : " dim") + (hov === o.id ? " on" : "")}>
-          <path className="wire-glow" d=${p} />
           <path className="iso-draw wire" style=${{ "--d": 520 + k * 80 + "ms" }} d=${p} pathLength="1" />
-          <path className="iso-pulse wire" style=${{ "--d": 1150 + k * 140 + "ms" }} d=${p} pathLength="1" />
           <circle className="wire-end" cx=${ex} cy=${ey} r="3.4" /></g>`; })}
 
       ${OUT.map((o, k) => { const dim = rel && !rel.has(o.id);

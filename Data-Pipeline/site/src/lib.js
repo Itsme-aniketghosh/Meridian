@@ -34,6 +34,8 @@ export const RISK = import.meta.env.VITE_RISK_URL || "/risk";
 
 /* ---------- formatting ---------- */
 export const n = (x) => (x == null ? "–" : Number(x).toLocaleString("en"));
+/* a count and its noun, singular for one: nn(1, "file") is "1 file" */
+export const nn = (x, one, many = one + "s") => n(x) + " " + (x === 1 ? one : many);
 export const pctOf = (x) => Math.round(x * 100) + "%";
 export const fmt = (iso, year = true) => (iso ? new Date(iso.length === 10 ? iso + "T00:00:00Z" : iso)
   .toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }) : "");
@@ -50,7 +52,24 @@ export const IC = {
   copy: ["M5.5 5.5h8v8h-8z", "M3 10.5V2.5h8"], check: ["M3.5 8.5l3 3 6-7"], chev: ["M6 4l4 4-4 4"], down: ["M8 3v10", "M4 9l4 4 4-4"],
   ext: ["M9 3h4v4", "M13 3L7.5 8.5", "M11 9.5V13H3V5h3.5"],
 };
+/* the wordmark (the welcome) and the M alone (public/mark.svg, 840 x 480: inside the app) */
 export const Logo = ({ h = 18 }) => html`<img class="logo" src="/logo.png" alt="Meridian" height=${h} width=${Math.round(h * 687 / 96)} />`;
+export const Mark = ({ h = 20 }) => html`<img class="logo" src="/mark.svg" alt="Meridian" height=${h} width=${Math.round(h * 1.75)} />`;
+
+/* the theme switch (the sidebar's and the welcome's): the pick is kept in this browser; storage can be off (a private
+   window), then it lasts the visit */
+export const THEME_KEY = "meridian-theme";
+const shownTheme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+export function ThemeSwitch({ cls = "" }) {
+  const [theme, setTheme] = useState(shownTheme);
+  const pick = (t) => {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch { /* no storage: this visit only */ }
+    setTheme(t);
+  };
+  return html`<div class=${"seg " + cls} role="group" aria-label="Theme">${[["light", "Light"], ["dark", "Dark"]].map(([k, l]) =>
+    html`<button key=${k} aria-pressed=${theme === k} onClick=${() => pick(k)}>${l}</button>`)}</div>`;
+}
 
 /* views.py's team status words, as a dot and a word (status is never colour alone) */
 const STATUS = { STALLED: ["held", "Stalled"], blocked: ["wait", "Blocked"], moving: ["ok", "Moving"], done: ["done", "Done"],

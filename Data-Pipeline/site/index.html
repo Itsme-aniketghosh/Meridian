@@ -11,20 +11,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
-  <!-- Before the first paint: the theme main.js would pick (?theme=, else this browser's saved pick), and whether this
-       tab opens on the welcome screen, so neither flashes the wrong ground while the scripts load -->
+  <!-- Before the first paint: the theme main.js would pick (?theme=, else this browser's saved pick) and the app's
+       ground for it, so no page flashes the wrong ground while the scripts load -->
   <script>
     (function () {
-      var root = document.documentElement, ok = ["light", "dark"], asked = new URLSearchParams(location.search).get("theme"), saved = null, viewer = null;
-      try { saved = localStorage.getItem("meridian-theme"); viewer = sessionStorage.getItem("meridian-viewer"); } catch (e) { /* no storage */ }
+      var root = document.documentElement, ok = ["light", "dark"], asked = new URLSearchParams(location.search).get("theme"), saved = null;
+      try { saved = localStorage.getItem("meridian-theme"); } catch (e) { /* no storage */ }
       var theme = ok.indexOf(asked) >= 0 ? asked : ok.indexOf(saved) >= 0 ? saved : null;
       if (theme) root.dataset.theme = theme;
-      if (!viewer) root.dataset.landing = "";
     })();
   </script>
   <style>
-    html[data-landing] body { background: #ffffff; }
-    html[data-landing][data-theme="dark"] body { background: #10111e; }
+    body { background: #0c0d0f; }
+    @media (prefers-color-scheme: light) { html:not([data-theme="dark"]) body { background: #fbfbfb; } }
+    html[data-theme="light"] body { background: #fbfbfb; }
   </style>
 </head>
 <body>

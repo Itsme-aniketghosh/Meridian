@@ -5,7 +5,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./site.css";
-import { html, useApi, sec, recs, short, Icon, IC, Logo } from "./lib.js";
+import { html, useApi, sec, recs, short, Icon, IC, Mark, ThemeSwitch, THEME_KEY } from "./lib.js";
 import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
 import { MyWork, LEVELS } from "./work.js";
@@ -13,25 +13,12 @@ import { Welcome } from "./landing.js";
 
 // The theme: ?theme=light|dark pins one (a projector, a screenshot); else the visitor's own pick from the sidebar,
 // kept in this browser; else the system's choice. Storage can be off (a private window): then it lasts the visit
-const THEME_KEY = "meridian-theme", THEMES = ["light", "dark"];
+const THEMES = ["light", "dark"];
 const pinned = new URLSearchParams(location.search).get("theme");
 let saved = null;
 try { saved = localStorage.getItem(THEME_KEY); } catch { /* no storage: the system's choice */ }
 const startTheme = THEMES.includes(pinned) ? pinned : THEMES.includes(saved) ? saved : null;
 if (startTheme) document.documentElement.dataset.theme = startTheme;
-const shownTheme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-
-function ThemeSwitch() {
-  const [theme, setTheme] = useState(shownTheme);
-  const pick = (t) => {
-    document.documentElement.dataset.theme = t;
-    try { localStorage.setItem(THEME_KEY, t); } catch { /* no storage: this visit only */ }
-    setTheme(t);
-  };
-  return html`<div class="seg theme-switch" role="group" aria-label="Theme">${[["light", "Light"], ["dark", "Dark"]].map(([k, l]) =>
-    html`<button key=${k} aria-pressed=${theme === k} onClick=${() => pick(k)}>${l}</button>`)}</div>`;
-}
-
 const ARG = { owner: "symbol", team: "team", push: "sha" };
 function parse() {
   const [p, q] = location.hash.replace(/^#\/?/, "").split("?");
@@ -107,13 +94,13 @@ function App() {
   const path = crumb(view, params);
   return html`<div class="app">
     <nav class="side" aria-label="Meridian">
-      <a class="ws" href=${href(start)} aria-label="Meridian"><${Logo} h=${15} /></a>
+      <a class="ws" href=${href(start)} aria-label="Meridian"><${Mark} h=${20} /></a>
       <button class="search" onClick=${() => setCmd(true)}><${Icon} d=${IC.search} size=${14} /><span class="lbl">Jump to</span><kbd>⌘K</kbd></button>
       <div class="viewer"><span class="group" style=${{ padding: 0 }}>Viewing as</span>
         <div class="viewer-who"><span><b>${LEVELS[level].label}</b>${shownTeam ? html`<small title=${shownTeam}>${short(shownTeam)}</small>` : html`<small>Every team</small>`}</span>
           <button class="btn ghost sm" onClick=${() => setChoosing(true)}>Change</button></div></div>
       <div class="nav">${LEVELS[level].nav.map(navLink)}</div>
-      <div class="side-foot"><${ThemeSwitch} /><span>Read-only · teams only, never people</span></div>
+      <div class="side-foot"><${ThemeSwitch} cls="theme-switch" /><span>Read-only · teams only, never people</span></div>
     </nav>
     <main>
       <div class="top">${path.map((c, k) => html`<${React.Fragment} key=${k}>${k ? html`<span class="sep">/</span>` : null}${k === path.length - 1 ? html`<b>${c}</b>` : html`<span>${c}</span>`}</${React.Fragment}>`)}</div>
