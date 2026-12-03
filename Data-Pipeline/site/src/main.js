@@ -10,7 +10,6 @@ import { Home } from "./home.js";
 import { Retirements, Migration, Team, Push, Tickets } from "./views.js";
 import { MyWork, LEVELS } from "./work.js";
 import { Welcome } from "./landing.js";
-import { Pipeline } from "./pipeline.js";
 
 // The theme: ?theme=light|dark pins one (a projector, a screenshot); else the visitor's own pick from the sidebar,
 // kept in this browser; else the system's choice. Storage can be off (a private window): then it lasts the visit
@@ -101,7 +100,7 @@ function App() {
         <div class="viewer-who"><span><b>${LEVELS[level].label}</b>${shownTeam ? html`<small title=${shownTeam}>${short(shownTeam)}</small>` : html`<small>Every team</small>`}</span>
           <button class="btn ghost sm" onClick=${() => setChoosing(true)}>Change</button></div></div>
       <div class="nav">${LEVELS[level].nav.map(navLink)}</div>
-      <div class="side-foot"><${Pipeline} /><${ThemeSwitch} cls="theme-switch" /><span>Teams only, never people</span></div>
+      <div class="side-foot"><${ThemeSwitch} cls="theme-switch" /><span>Read-only · teams only, never people</span></div>
     </nav>
     <main>
       <div class="top">${path.map((c, k) => html`<${React.Fragment} key=${k}>${k ? html`<span class="sep">/</span>` : null}${k === path.length - 1 ? html`<b>${c}</b>` : html`<span>${c}</span>`}</${React.Fragment}>`)}</div>

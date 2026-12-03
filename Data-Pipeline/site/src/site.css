@@ -107,12 +107,11 @@ textarea.field { width: 100%; min-height: 160px; font: 12.5px/1.55 var(--mono); 
 /* a narrow panel wraps a note's controls whole, never a label mid-word */
 .note .acts { flex-wrap: wrap; }
 .note .acts .btn, .note .acts .seg button { white-space: nowrap; }
-/* the sidebar's data line: the pipeline's last run, the next, and Run now */
-.pipe { display: grid; gap: 2px; justify-items: start; padding: 10px 0 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
-.pipe-h { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-weight: 500; }
-.pipe .btn { margin-top: 6px; }
-/* Retire an API: the inline form above the APIs list */
-.retire { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line-2); border-radius: 8px; }
-.retire-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 12px; }
-.retire-f label { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
-.retire h2 { font-size: 14px; font-weight: 500; }
+
+/* ---------- a page's one-sentence answer, and its next steps (Retirements, the migration) ---------- */
+.brief { font-size: 14px; line-height: 1.55; color: var(--text-2); max-width: 64ch; }
+.brief b { color: var(--text); font-weight: 500; }
+.row.att.still { cursor: default; }
+@media (hover: hover) { .row.att.still:hover { background: none; } }
+.peek .row.att .name, .peek .row.att .sub { white-space: normal; overflow: visible; }
+.peek .row.att { padding-block: 10px; }

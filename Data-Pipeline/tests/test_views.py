@@ -674,9 +674,9 @@ class Server(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as e:
             self.get("/consumer/nobody")
         self.assertEqual(e.exception.code, 404)
-        with self.assertRaises(urllib.error.HTTPError) as e:  # a POST is only an extra's action: none here
+        with self.assertRaises(urllib.error.HTTPError) as e:  # GET only
             urllib.request.urlopen(urllib.request.Request(self.url + "/", data=b"x", method="POST"), timeout=10)
-        self.assertEqual(e.exception.code, 404)
+        self.assertEqual(e.exception.code, 501)
         for p in paths(self.b):
             self.get(p)
         self.assertEqual(hashlib.md5(self.file.read_bytes()).hexdigest(), self.md5)  # the block is untouched
@@ -945,28 +945,6 @@ class Extra(unittest.TestCase):
             self.assertEqual(len(calls), 2)   # asked each time: the route keeps its own answers, not serve()
             with urllib.request.urlopen(url + "/api/tickets", timeout=10) as r:
                 self.assertEqual(r.status, 200)
-        finally:
-            srv.shutdown()
-            srv.server_close()
-            db.close()
-
-    def test_a_post_action_answers_post_only(self):
-        db, run_id = V.fixture_db()
-        calls = []
-        action = {"POST /api/update": lambda body: calls.append(body) or {"started": True}}
-        srv = V.serve(V.Block(db, CFG, run_id), 0, extra=action)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{srv.server_address[1]}"
-        try:
-            post = urllib.request.Request(url + "/api/update", data=b'{"repo": "a/b"}', method="POST")
-            with urllib.request.urlopen(post, timeout=10) as r:
-                self.assertEqual(json.loads(r.read()), {"started": True})
-            for req in (urllib.request.Request(url + "/api/update"),                      # a GET never starts it
-                        urllib.request.Request(url + "/api/other", data=b"", method="POST")):  # nor an unknown POST
-                with self.assertRaises(urllib.error.HTTPError) as e:
-                    urllib.request.urlopen(req, timeout=10)
-                self.assertEqual(e.exception.code, 404)
-            self.assertEqual(calls, [{"repo": "a/b"}])   # the action gets the JSON it was sent
         finally:
             srv.shutdown()
             srv.server_close()

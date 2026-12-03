@@ -35,7 +35,6 @@ from pathlib import Path
 
 from meridian import publish
 from meridian.collect import canon, fetch, rev, sha256
-from meridian import requests
 from meridian.common import CONFIG, HERE, data_root, git, load_config, load_settings, log, read_env
 
 NOTHING_NEW = 99
@@ -62,10 +61,6 @@ def new_commits(mirror, published_sha, ref):
 
 
 def status(config=CONFIG, root=None, settings=None, now=None):
-    try:   # the website's new "Retire an API" requests first: one counts as a changed config, so the run happens
-        requests.pull()
-    except Exception as e:  # offline or no access: the last pulled requests still count
-        log(f"status: requests not pulled ({type(e).__name__}: {e})")
     cfg, s = load_config(config), load_settings("status", settings)
     root, now = Path(root or data_root()), now or datetime.now(timezone.utc)
     pub = publish.latest(root, settings)
