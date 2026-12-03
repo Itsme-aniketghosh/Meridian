@@ -63,7 +63,8 @@
 .home { padding-top: 28px; }
 .page-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
 .page-h h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-.page-h .sub { margin-top: 4px; }
+.page-h .sub { margin-top: 4px; white-space: normal; }
+.page-h > div:first-child { min-width: 0; }
 .page-acts { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .page-acts .repo-pick { display: grid; }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: -16px; }

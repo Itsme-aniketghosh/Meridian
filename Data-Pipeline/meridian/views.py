@@ -778,7 +778,7 @@ def static(site, path):
 
 
 # Security headers on every answer, errors included. The CSP allows what the site loads and nothing else: its own
-# files, Google Fonts (index.html), data: images (landing.css), the risk service for Score it (lib.js RISK, a
+# files (its fonts too, site/public/fonts), data: images (landing.css), the risk service for Score it (lib.js RISK, a
 # *.run.app URL) and index.html's inline theme script by its hash, taken from the served file at start, so an edit
 # to that script can't break the page. Inline styles stay allowed: the server-rendered pages and index.html use a
 # <style> block. No upgrade-insecure-requests: a local run is plain http. MERIDIAN_CSP_REPORT_ONLY=1 sends the CSP
@@ -786,8 +786,8 @@ def static(site, path):
 CSP = {
     "default-src": ["'self'"],
     "script-src": ["'self'"],
-    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    "font-src": ["'self'", "https://fonts.gstatic.com"],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "font-src": ["'self'"],
     "img-src": ["'self'", "data:", "blob:"],
     "connect-src": ["'self'", "https://*.run.app"],
     "object-src": ["'none'"],
@@ -822,6 +822,18 @@ def security_headers(site=None, report_only=None):
         report_only = os.environ.get("MERIDIAN_CSP_REPORT_ONLY") == "1"
     name = "Content-Security-Policy-Report-Only" if report_only else "Content-Security-Policy"
     return {**SECURITY_HEADERS, name: "; ".join(f"{k} {' '.join(v)}" for k, v in csp.items())}
+
+
+QUERY_ARGS = ("repo", "symbol", "agent")  # the only arguments route() and export() read
+
+
+def canonical(path):
+    """The one spelling of a request: its path segments re-escaped, empty ones dropped, and only QUERY_ARGS, sorted.
+    The server keys its answers by it, so extra arguments, slashes or escapes can't make it compute a view again
+    (seconds, under the lock) or push real answers out of memory."""
+    path, _, query = path.split("#")[0].partition("?")  # not urlsplit: it reads //api/home as a host named api
+    q = urlencode(sorted((k, v[0]) for k, v in parse_qs(query).items() if k in QUERY_ARGS))
+    return "/" + "/".join(quote(unquote(p), safe="") for p in path.split("/") if p) + ("?" + q if q else "")
 
 
 def serve(b, port, site=None, host="127.0.0.1", extra=None):
@@ -865,21 +877,23 @@ def serve(b, port, site=None, host="127.0.0.1", extra=None):
                 elif site and url.path != "/api" and not url.path.startswith("/api/"):  # no block read: no lock
                     code, body, kind, headers = static(site, self.path)
                 elif url.path.rstrip("/") == "/api/export":
-                    args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    key = canonical(self.path)
+                    args = {k: v[0] for k, v in parse_qs(urlsplit(key).query).items()}
                     with lock:
-                        if self.path not in answers:
+                        if key not in answers:
                             name, text = export(b, args.get("repo"), args.get("agent", "claude"))
-                            remember(self.path, (text, name))
-                        body, name = answers[self.path]
+                            remember(key, (text, name))
+                        body, name = answers[key]
                     code, kind = 200, "text/markdown; charset=utf-8"
                     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
                 else:
+                    key = canonical(self.path)
                     with lock:  # one request at a time: see the module docstring
-                        if self.path not in answers:
-                            v, as_json = route(b, self.path)
-                            remember(self.path, (to_json(v), "application/json; charset=utf-8") if as_json else
+                        if key not in answers:
+                            v, as_json = route(b, key)
+                            remember(key, (to_json(v), "application/json; charset=utf-8") if as_json else
                                      (to_html(v), "text/html; charset=utf-8"))
-                        body, kind = answers[self.path]
+                        body, kind = answers[key]
                         code = 200
             except NotFound as e:
                 code, body, kind = 404, str(e), "text/plain; charset=utf-8"

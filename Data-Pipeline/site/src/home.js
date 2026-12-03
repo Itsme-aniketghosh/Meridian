@@ -45,11 +45,20 @@ function squarify(items, x, y, w, h) {
 function Heatmap({ repo, sel, setSel }) {
   const [box, W] = useWidth(280, 900);
   const H = Math.round(W < 600 ? W * 1.05 : W * 0.56);
-  const rects = useMemo(() => squarify(repo.areas.map((a, i) => ({ v: a.files, i })).filter((d) => d.v > 0).sort((p, q) => q.v - p.v), 0, 0, W, H), [repo, W, H]);
+  const rects = useMemo(() => {
+    const all = repo.areas.map((a, i) => ({ v: a.files, i })).filter((d) => d.v > 0).sort((p, q) => q.v - p.v);
+    const px = W * H / (all.reduce((t, d) => t + d.v, 0) || 1);
+    // an area too small for a 64x44 tile folds into one "smaller areas" tile; Find above still reaches each one
+    const k = all.findIndex((d, j) => j >= 18 || d.v * px < 64 * 44), keep = k < 0 || k >= all.length - 1 ? all : all.slice(0, k);
+    const rest = all.slice(keep.length);
+    return squarify(rest.length ? keep.concat({ v: rest.reduce((t, d) => t + d.v, 0), i: -1, n: rest.length }) : keep, 0, 0, W, H);
+  }, [repo, W, H]);
   const [hov, setHov] = useState(null);
   const hr = hov != null ? rects.find((x) => x.i === hov) : null;
   return html`<div class="tmap" ref=${box} style=${{ height: H + "px" }} onPointerLeave=${() => setHov(null)}>
-    ${rects.map((r) => { const a = repo.areas[r.i], p = heat(a), hot = p > 0.55;
+    ${rects.map((r) => { if (r.i < 0) return html`<div key="rest" class="cell rest" style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%" }}>
+        ${r.w > 66 && r.h > 40 ? html`<span class="cell-name">${r.n} more</span><span class="cell-sub">${nn(r.v, "file")}</span>` : null}</div>`;
+      const a = repo.areas[r.i], p = heat(a), hot = p > 0.55;
       const big = r.w > 116 && r.h > 100, mid = r.w > 66 && r.h > 40;
       return html`<button key=${a.area} class=${"cell" + (sel === r.i ? " on" : "") + (hot ? " hot" : "")}
         style=${{ left: r.x / W * 100 + "%", top: r.y / H * 100 + "%", width: r.w / W * 100 + "%", height: r.h / H * 100 + "%", "--p": Math.round(Math.pow(p, 0.8) * 100) + "%" }}

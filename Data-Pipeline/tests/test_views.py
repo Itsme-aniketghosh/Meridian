@@ -662,6 +662,17 @@ class Server(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError):  # an answer not seen yet is still computed
                 self.get("/api/home?repo=nowhere")
 
+    def test_extra_arguments_slashes_or_escapes_are_answered_from_memory(self):
+        first = self.get("/api/home")
+        with mock.patch.object(V, "route", side_effect=AssertionError("recomputed")):
+            for p in ("/api/home?nocache=1", "/api/home/", "//api///home", "/api/%68ome?x=1&y=2"):
+                self.assertEqual(self.get(p), first, p)
+
+    def test_one_spelling_per_request(self):
+        self.assertEqual(V.canonical("//api/home/?b=1&repo=a%2Fb&symbol=s"), "/api/home?repo=a%2Fb&symbol=s")
+        self.assertEqual(V.canonical("/api/owner/org%2Frepo"), "/api/owner/org%2Frepo")  # a team named org/repo
+        self.assertEqual(V.canonical("/"), "/")
+
     def test_pages_and_json(self):
         status, kind, body = self.get("/")
         self.assertEqual((status, kind), (200, "text/html; charset=utf-8"))
