@@ -64,7 +64,7 @@ The real block has **no `blocked_by` rows**, so it can't show a team waiting on 
 ## The videos
 
 - **The launch video: done.** 35 s, made with HyperFrames from the website's own screens on the example data: [`docs/media/meridian-launch-video.mp4`](../docs/media/meridian-launch-video.mp4). It loops at the table and opens the repo's README.
-- **The walk-through (S8): Dec 3–4**, 5–10 minutes, from Cloud Shell:
+- **The walk-through (S8): Dec 6**, 5–10 minutes, from Cloud Shell:
   1. `bootstrap.sh` on a fresh project, sped up, ending in `curl /health`.
   2. The website's three doors, as in the demo.
   3. A push to `Model-Pipeline` that changes the model: `model.yml` promotes it, `deploy.yml` builds it, smoke test, canary, 100%, Slack "deployed".
@@ -89,10 +89,9 @@ Everything the earlier version of this file asked of each owner is merged:
 | Dec 3 | Confirm `views.yml` on main went green after #216, and read the website's cold start in Cloud Run's logs | Utkarsh |
 | Dec 3 | `terraform apply` for the product dashboard (#211), and the website's uptime check (#206) if it isn't applied yet | Rochan |
 | Dec 3 | **Overdue (was Dec 2):** a teammate who didn't build it runs `bootstrap.sh` on a fresh project, and writes down every step that wasn't the login or the project id | anyone but Aniket |
-| Dec 3–4 | The walk-through video (above) | Aniket |
-| Dec 3–4 | The report's last TODOs: one by-hand refresh run with retrain on, for the "retrain triggered" Slack message (Utkarsh); a screenshot of the dashboard's top row and of one fired alert (Rochan, Vishwa); the phase's real spend from the billing page (Rochan); the fresh-project result (whoever runs it) | as named |
-| Dec 5 | Rehearsal 1, everyone on their part of the demo | everyone |
-| Dec 7 | Submit. Rehearsal 2 on the live URL | everyone |
+| Dec 3–5 | The report's last TODOs: one by-hand refresh run with retrain on, for the "retrain triggered" Slack message (Utkarsh); a screenshot of the dashboard's top row and of one fired alert (Rochan, Vishwa); the phase's real spend from the billing page (Rochan); the fresh-project result (whoever runs it) | as named |
+| Dec 6 | The walk-through video (above) | Aniket |
+| Dec 7 | Submit. The rehearsal on the live URL, everyone on their part of the demo | everyone |
 | Dec 7, evening | Warm instances: `[warm] instances = 1` in `deploy.toml`, then apply. Check both `meridian-risk` and `meridian-views` answer at once | Rochan |
 | Dec 8, 2 pm | `[warm] instances = 0` again, then apply | Rochan |
 
