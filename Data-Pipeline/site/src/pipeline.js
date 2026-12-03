@@ -31,13 +31,13 @@ export function useSystem() {
   return sys;
 }
 
-export function Pipeline() {
+export function Pipeline({ canRun }) {
   const sys = useSystem(), [now, setNow] = useState(Date.now());
   const scopes = useApi("/api/scopes");
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30e3); return () => clearInterval(t); }, []);
   const r = sys && sys.refresh;
   if (!r) return null;
-  const next = nextIn(sys.schedule, new Date(now)), href = sys.links && sys.links.run_refresh;
+  const next = nextIn(sys.schedule, new Date(now)), href = canRun && sys.links && sys.links.run_refresh;
   const meta = scopes.data && scopes.data.meta;
   return html`<div class="pipe" aria-live="polite">
     <span class="pipe-h"><span class=${"dot " + (r.running ? "wait" : r.outcome && r.outcome !== "succeeded" ? "held" : "ok")} aria-hidden="true"></span>Data pipeline</span>

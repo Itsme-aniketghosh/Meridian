@@ -11,6 +11,9 @@ export const LEVELS = {
   intern: { label: "Intern", nav: ["work", "push"], sub: "A few good first changes, and where to start reading" },
   migration: { label: "Migration lead", nav: ["retirements", "home", "tickets"], sub: "" },
 };
+/* who can ask for an API to be retired and start the data pipeline: the two lead roles. GitHub and Google Cloud still
+   check access when they open; this only keeps the buttons off pages where they aren't that person's call */
+export const LEADS = new Set(["lead", "migration"]);
 
 /* every team that still calls a retiring API, with its status per API. views.py answers one request at a time, so the
    owner views are read one after another, once per visit */

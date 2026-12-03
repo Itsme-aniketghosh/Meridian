@@ -3,16 +3,18 @@ import React, { useState, useEffect } from "react";
 import { html, useApi, qs, sec, recs, n, nn, fmt, short, Status, useCopy, CopyBtn, useListKeys, Loading, Failed, DataLine, Section, RISK, Icon, IC } from "./lib.js";
 import { BuildPush } from "./build.js";
 import { useSystem } from "./pipeline.js";
+import { LEADS } from "./work.js";
 
 const Head = ({ title, sub, children }) => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : null}</div>${children}</div>`;
 const Fig = ({ v, l, cls }) => html`<div class="fig"><b class=${cls || ""}>${v}</b><span>${l}</span></div>`;
 
 const STATUS_WORD = { STALLED: "Stalled", blocked: "Blocked", moving: "Moving", done: "Done" };
 /* ---------- Retirements (staff engineer): every retiring API, and the cross-team work it hides ---------- */
-/* Retire an API: a lead asks for an API their company is retiring to be tracked. The website writes nothing: the form
-   opens a GitHub issue with the line to add to Data-Pipeline/meridian.toml, so GitHub signs the person in and a
-   teammate reviews it. Once it's merged, the next full pipeline run finds the call sites; the site shows them once that
-   run's data is deployed. It names the API and the repository, never a person */
+/* Retire an API (leads only): a lead asks for an API their company is retiring to be tracked. The website writes
+   nothing: the form opens a GitHub issue, so GitHub signs the person in. The issue carries the request in a hidden
+   comment; .github/workflows/retire.yml turns it into a meridian.toml PR for a teammate to approve. Once it's merged,
+   the next full pipeline run finds the call sites; the site shows them once that run's data is deployed. It names the
+   API and the repository, never a person */
 const IDENT = /^[A-Za-z_]\w*$/, DOTTED = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/;
 function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
   const [f, setF] = useState({ repo: "", name: "", module: "", replacement: "", due: "" });
@@ -29,21 +31,22 @@ function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
     if (!IDENT.test(v.name)) return setWhy("The API name is one Python name, like url or ugettext.");
     if (!DOTTED.test(v.module)) return setWhy("The module is a dotted Python path, like django.conf.urls.");
     if (v.replacement && !DOTTED.test(v.replacement)) return setWhy("The replacement is a dotted Python path, like django.urls.re_path.");
+    const req = { repo: v.repo, name: v.name, module: v.module, replacement: v.replacement, due: v.due };
     const body = [
       `Please track this API in Meridian.`, ``,
       `- Repository: ${v.repo}`, `- API: \`${v.name}\` from \`${v.module}\``,
       v.replacement ? `- Replacement: \`${v.replacement}\`` : null, v.due ? `- Removal date: ${v.due}` : null, ``,
-      `Add to the \`symbols\` of the dataset that collects ${v.repo} in \`Data-Pipeline/meridian.toml\`:`, ``,
-      "```toml", line, "```", ``,
-      `Once this is merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`,
+      `Meridian replies here with a config change for a teammate to approve (\`${line}\` in \`Data-Pipeline/meridian.toml\`).`,
+      `Once it's merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`, ``,
+      `<!-- meridian-retire ${JSON.stringify(req)} -->`,
     ].filter((x) => x !== null).join("\n");
     const url = `${newIssue}?${new URLSearchParams({ title: `Retire ${v.module}.${v.name} in ${v.repo}`, body })}`;
     setWhy(""); setSent(url);
     window.open(url, "_blank", "noopener,noreferrer");
   };
   return html`<form id="retire-form" class="retire" onSubmit=${submit} aria-labelledby="retire-h">
-    <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>This opens a GitHub issue with the line to add to Meridian's config.
-      When it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.</p></div>
+    <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>Submit the GitHub issue this opens, and Meridian replies with a config change for a teammate to approve.
+      Once it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.</p></div>
     <div class="retire-f">
       <label htmlFor="rt-repo">Repository<select id="rt-repo" class="field" required autoFocus value=${repo} onChange=${set("repo")}>
         ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>
@@ -53,12 +56,12 @@ function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
       ${F("due", "Removal date (optional)", { type: "date" })}
     </div>
     ${why ? html`<div class="state err" role="alert">${why}</div>` : null}
-    ${sent ? html`<p class="sub" role="status" style=${{ whiteSpace: "normal" }}>The issue opened in a new tab: submit it there. If it didn't open, <a href=${sent} target="_blank" rel="noopener noreferrer">open it here</a>.</p>` : null}
+    ${sent ? html`<p class="sub" role="status" style=${{ whiteSpace: "normal" }}>The issue opened in a new tab. Submit it there, and Meridian replies on it with the config change. If it didn't open, <a href=${sent} target="_blank" rel="noopener noreferrer">open it here</a>.</p>` : null}
     <div class="retire-acts"><button class="btn" type="submit">Open the GitHub issue ↗</button>
       <button class="btn ghost" type="button" onClick=${onCancel}>Cancel</button></div>
   </form>`;
 }
-export function Retirements({ go, params }) {
+export function Retirements({ go, params, level }) {
   const { data: sc, error, loading } = useApi("/api/scopes");
   const RANK = { STALLED: 0, blocked: 1, moving: 2, done: 3 };   // stalled first, then the most call sites (the API's order)
   const all = sc ? recs(sec(sc, "Retiring APIs")).sort((a, b) => (RANK[a.status] ?? 4) - (RANK[b.status] ?? 4)) : [];
@@ -71,12 +74,12 @@ export function Retirements({ go, params }) {
   const m = rows[Math.min(i, rows.length - 1)];
   const open = (idx) => rows[idx] && go("owner", { symbol: rows[idx].symbol, repo: rows[idx].repo });
   useListKeys(rows.length, setI, open, i);
-  const sys = useSystem(), home = useApi("/api/home"), [adding, setAdding] = useState(false);
-  const newIssue = sys && sys.links && sys.links.new_issue;
+  const sys = useSystem(), [adding, setAdding] = useState(false);
+  const newIssue = LEADS.has(level) && sys && sys.links && sys.links.new_issue;
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const total = all.reduce((a, r) => a + r["call sites"], 0), stalled = all.filter((r) => r.status === "STALLED").length;
-  const repos = [...new Set([...all.map((r) => r.repo), ...((home.data && home.data.links) || []).map(([, href]) => new URLSearchParams(href.split("?")[1] || "").get("repo"))])].filter(Boolean);
+  const repos = [...new Set(all.map((r) => r.repo))].sort();   // the repositories Meridian tracks retiring APIs in
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${sc.meta} />
