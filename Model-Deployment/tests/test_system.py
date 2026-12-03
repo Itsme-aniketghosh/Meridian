@@ -151,6 +151,27 @@ class Pipeline(unittest.TestCase):
         self.assertIn(CFG["jobs"]["refresh"]["name"], out["links"]["run_refresh"])
         self.assertEqual(out["schedule"]["cron"], CFG["schedule"]["cron"])
 
+    def test_every_link_is_https_to_a_known_host_and_needs_no_escaping(self):
+        # the page puts these in an href or adds ?title=&body= with URLSearchParams: built from deploy.toml only,
+        # never from a request, so nothing a visitor types reaches them
+        from urllib.parse import urlsplit
+        out = S.build(CFG, get=fake(answers()))
+        hosts = {"monitoring": "console.cloud.google.com", "run_refresh": "console.cloud.google.com",
+                 "new_issue": "github.com", "risk": "meridian-risk-x.a.run.app"}
+        self.assertEqual(set(out["links"]), set(hosts))
+        for k, url in out["links"].items():
+            parts = urlsplit(url)
+            self.assertEqual((parts.scheme, parts.netloc), ("https", hosts[k]), k)
+            self.assertRegex(url, r"^[A-Za-z0-9:/._?=&-]+$", k)
+        self.assertEqual(urlsplit(out["links"]["new_issue"]).query, "")   # the page adds the query
+
+    def test_a_service_url_that_isnt_https_is_left_out(self):
+        for uri in ("javascript:alert(1)", "http://x.run.app", None):
+            got = dict(SERVICE, uri=uri)
+            with redirect_stderr(io.StringIO()):
+                out = S.build(CFG, get=fake(answers(**{RUN: got})))
+            self.assertNotIn("risk", out["links"], uri)
+
     def test_nothing_writes(self):
         self.assertEqual(set(S.ROUTES), {"/api/system"})
 

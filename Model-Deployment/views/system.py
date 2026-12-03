@@ -148,7 +148,8 @@ def build(cfg, get=get_json):
     service = None
     try:
         service = get(run)
-        out["links"]["risk"] = service.get("uri")
+        if str(service.get("uri") or "").startswith("https://"):   # the page puts it in an href: never javascript:
+            out["links"]["risk"] = service["uri"]
         out["deploys"] = deploys(service, get(run + "/revisions?pageSize=50").get("revisions", []))
     except Exception as e:  # one source failing is that section's error, never the panel's
         failed(out, "deploys", e)
