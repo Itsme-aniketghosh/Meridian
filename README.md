@@ -4,7 +4,7 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 
 [![Meridian in 33 seconds: play the launch video](docs/media/meridian-intro.jpg)](docs/media/meridian-intro.mp4)
 
-The launch video (33 s): click the picture to open it.
+The launch video (35 s): click the picture to open it.
 
 What we hold to:
 
