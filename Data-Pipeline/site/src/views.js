@@ -27,26 +27,29 @@ function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
   const submit = (e) => {
     e.preventDefault();
     const have = all.find((r) => r.repo === v.repo && r.symbol === v.name);
-    if (have) { setWhy(`Already tracked: ${v.name} in ${v.repo} is selected in the list below.`); return onTracked(have); }
+    // already tracked: only its plan can change (retirements.toml), so it needs a removal date or a replacement
+    if (have && !v.due && !v.replacement) { setWhy(`Already tracked: ${v.name} in ${v.repo} is selected in the list below. Add a removal date or a replacement to set its plan.`); return onTracked(have); }
     if (!IDENT.test(v.name)) return setWhy("The API name is one Python name, like url or ugettext.");
     if (!DOTTED.test(v.module)) return setWhy("The module is a dotted Python path, like django.conf.urls.");
     if (v.replacement && !DOTTED.test(v.replacement)) return setWhy("The replacement is a dotted Python path, like django.urls.re_path.");
     const req = { repo: v.repo, name: v.name, module: v.module, replacement: v.replacement, due: v.due };
     const body = [
-      `Please track this API in Meridian.`, ``,
+      have ? `Please set this API's retirement plan in Meridian.` : `Please track this API in Meridian.`, ``,
       `- Repository: ${v.repo}`, `- API: \`${v.name}\` from \`${v.module}\``,
       v.replacement ? `- Replacement: \`${v.replacement}\`` : null, v.due ? `- Removal date: ${v.due}` : null, ``,
-      `Meridian replies here with a config change for a teammate to approve (\`${line}\` in \`Data-Pipeline/meridian.toml\`).`,
-      `Once it's merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`, ``,
+      ...(have ? [`Meridian replies here with a change to \`Data-Pipeline/retirements.toml\` for a teammate to approve. Once it's merged, the website shows it after its next deploy.`, ``]
+        : [`Meridian replies here with a config change for a teammate to approve (\`${line}\` in \`Data-Pipeline/meridian.toml\`).`,
+          `Once it's merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`, ``]),
       `<!-- meridian-retire ${JSON.stringify(req)} -->`,
     ].filter((x) => x !== null).join("\n");
-    const url = `${newIssue}?${new URLSearchParams({ title: `Retire ${v.module}.${v.name} in ${v.repo}`, body })}`;
+    const url = `${newIssue}?${new URLSearchParams({ title: `${have ? "Plan the retirement of" : "Retire"} ${v.module}.${v.name} in ${v.repo}`, body })}`;
     setWhy(""); setSent(url);
     window.open(url, "_blank", "noopener,noreferrer");
   };
   return html`<form id="retire-form" class="retire" onSubmit=${submit} aria-labelledby="retire-h">
     <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>Submit the GitHub issue this opens, and Meridian replies with a config change for a teammate to approve.
-      Once it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.</p></div>
+      Once it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.
+      For an API already tracked, pick it and add a removal date or a replacement to set its plan.</p></div>
     <div class="retire-f">
       <label htmlFor="rt-repo">Repository<select id="rt-repo" class="field" required autoFocus value=${repo} onChange=${set("repo")}>
         ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>

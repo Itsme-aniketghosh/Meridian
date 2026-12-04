@@ -132,7 +132,7 @@ def plan(text, req):
 
 
 def pr_text(req, ds, issue, tracked=False):
-    head = ("Sets the replacement and removal date of an API Meridian already tracks." if tracked
+    head = ("Sets the retirement plan of an API Meridian already tracks." if tracked
             else "Approve and merge to start tracking it.")
     lines = [f"From the website's **Retire an API** (#{issue}). {head}", "",
              f"- Repository: {req['repo']}", f"- API: `{req['name']}` from `{req['module']}`"]
