@@ -26,6 +26,7 @@ on:
       - "Model-Deployment/tests/test_views_deploy.py"
       - "Data-Pipeline/site/**"
       - "Data-Pipeline/meridian/views.py"
+      - "Data-Pipeline/retirements.toml"
   workflow_dispatch:
     inputs:
       move_traffic:

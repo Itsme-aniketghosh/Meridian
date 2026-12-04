@@ -1,7 +1,8 @@
 # Retire an API, from the website to a config change for a teammate to approve. The website's Retirements page
 # (Retire an API, leads only) opens an issue whose body carries the request in a hidden comment. This reads it
 # (Data-Pipeline/meridian/retire_request.py: every field checked, the one symbol added to the dataset that collects the
-# repository in meridian.toml) and opens a PR that closes the issue. Nothing reaches the pipeline before a teammate
+# repository in meridian.toml, and its replacement and removal date in retirements.toml, the plan the website shows)
+# and opens a PR that closes the issue. An API already tracked can be sent again to set its date: only the plan changes. Nothing reaches the pipeline before a teammate
 # merges it. Once merged, the next full pipeline run finds the call sites; the website shows them once that run's
 # data is deployed.
 #
@@ -10,7 +11,8 @@
 #
 # Needs the repository setting "Allow GitHub Actions to create and approve pull requests" (Settings > Actions >
 # General). A PR opened with this workflow's token starts no other workflow, so CI runs once someone pushes to it or
-# re-runs it; the change is one line of meridian.toml, checked here by parsing the whole file.
+# re-runs it; the change is one line of meridian.toml and one entry of retirements.toml, each checked here by parsing
+# the whole file.
 name: retire
 
 on:
@@ -46,10 +48,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Add the API to meridian.toml
+      - name: Add the API to meridian.toml and the plan
         id: add
         working-directory: Data-Pipeline
-        run: python -m meridian.retire_request --config meridian.toml
+        run: python -m meridian.retire_request --config meridian.toml --plan retirements.toml
 
       - name: Say why not
         if: steps.add.outputs.refused

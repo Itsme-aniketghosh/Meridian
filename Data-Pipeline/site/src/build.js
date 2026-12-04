@@ -45,9 +45,14 @@ export function readChange(text) {
   }
   return [...files].map(([p, [a, d]]) => [a, d, p]);
 }
+/* Spark's top-level folders: a pasted change with none of them is from another codebase, and the model only knows
+   Spark's history (Model-Pipeline model.toml [data] repo), so the page says the score is a rough guide there */
+const SPARK_DIRS = /^(assembly|bin|build|common|conf|connector|core|data|dev|docs|examples|external|graphx|hadoop-cloud|launcher|mllib|mllib-local|project|python|R|repl|resource-managers|sbin|sql|streaming|tools)\//;
+const looksLikeSpark = (rows) => rows.some((r) => SPARK_DIRS.test(r[2]) || r[2].includes("org/apache/spark"));
 export function PasteChange({ run, busy }) {
   const [text, setText] = useState(""), [subject, setSubject] = useState("");
   const rows = text.trim() ? readChange(text) : [];
+  const foreign = rows.length > 0 && !looksLikeSpark(rows);
   const added = rows.reduce((t, r) => t + (r[0] || 0), 0), deleted = rows.reduce((t, r) => t + (r[1] || 0), 0);
   return html`<${React.Fragment}>
     <label class="repo-pick"><span class="sub">Your change: paste a diff, or the output of <code>git diff --numstat</code></span>
@@ -55,6 +60,9 @@ export function PasteChange({ run, busy }) {
         placeholder=${"diff --git a/core/src/main/scala/org/apache/spark/SparkContext.scala b/...\n\nor\n\n40\t5\tcore/src/main/scala/org/apache/spark/SparkContext.scala"} /></label>
     <p class="sub" role="status" style=${{ whiteSpace: "normal" }}>${!text.trim() ? "Only the files and how many lines change are checked; the code itself never leaves your browser."
       : rows.length ? `${nn(rows.length, "file")}, +${n(added)} −${n(deleted)} lines` : "No files found: paste a diff, or git diff --numstat output."}</p>
+    <p class=${"sub scope-note" + (foreign ? " warn" : "")} style=${{ whiteSpace: "normal" }}>${foreign
+      ? "These files don't look like Apache Spark's. Meridian learned from Spark's history only, so for another codebase the score is a rough guide, not a measurement."
+      : "Scored as a change to Apache Spark: Meridian learned from Spark's history only, so a change from another codebase gets a rough guide."}</p>
     <label class="repo-pick"><span class="sub">What does it do? (optional)</span>
       <input class="field" style=${{ width: "100%" }} maxLength=${200} value=${subject} disabled=${busy} onChange=${(e) => setSubject(e.target.value)} placeholder="Fix a null check in the parser" /></label>
     <div><button class="btn" onClick=${() => run({ repo: "apache/spark", numstat: rows, subject })} disabled=${busy || !rows.length}>${busy ? "Checking…" : "Check it"}</button></div><//>`;

@@ -52,6 +52,7 @@ from collections import Counter
 import sqlite3
 import sys
 import threading
+import tomllib
 import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
@@ -83,11 +84,51 @@ def _table(db, name):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
 
 
+# The retirement plan: each retiring API's replacement and removal date (retirements.toml, next to meridian.toml). Kept
+# out of meridian.toml on purpose: that file is hashed into the run id and the texts' key, and a date is a plan, not
+# something a part computes, so a new date changes no run and rewrites no text. The website's Retire an API adds to it
+PLAN = CONFIG.parent / "retirements.toml"
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def load_plan(path=PLAN):
+    """[{repo?, module, name, replacement?, due?}] from retirements.toml; [] without the file. A bad entry is skipped
+    and logged, never a failed start: the plan only adds two columns."""
+    path = Path(path)
+    if not path.is_file():
+        return []
+    out = []
+    for e in tomllib.loads(path.read_text(encoding="utf-8")).get("api", []):
+        if not isinstance(e, dict) or not e.get("name") or not e.get("module") or (
+                e.get("due") and not DATE.match(str(e["due"]))):
+            log(f"{path.name}: skipped an entry without name and module, or with a date not YYYY-MM-DD: {e!r}")
+            continue
+        out.append({k: str(e[k]) for k in ("repo", "module", "name", "replacement", "due") if e.get(k)})
+    return out
+
+
+def plan_for(cfg, plan, repo, symbol):
+    """(replacement, removal date) for one retiring API in one repository, "" for what isn't known. The plan's entry
+    for that repository wins over one for every repository; without a replacement there, the known one-line swap
+    (diffs.RULES) gives it."""
+    module = next((s["module"] for d in (cfg or {}).get("datasets", {}).values()
+                   if any((r if isinstance(r, str) else r.get("repo")) == repo for r in d.get("repos", ()))
+                   for s in d.get("symbols", []) if s["name"] == symbol), None)
+    hits = [e for e in plan if e["name"] == symbol and (module is None or e["module"] == module)
+            and e.get("repo") in (None, repo)]
+    hits.sort(key=lambda e: e.get("repo") is None)   # this repository's entry first
+    replacement = next((e["replacement"] for e in hits if e.get("replacement")), "")
+    if not replacement and module and (module, symbol) in RULES:
+        replacement = ".".join(RULES[(module, symbol)])
+    return replacement, next((e["due"] for e in hits if e.get("due")), "")
+
+
 class Block:
     """One block, read once: its run, its (repo, symbol) pairs and the writer's texts. The views read only this."""
 
-    def __init__(self, db, cfg, run_id, fixture=False, cache=None, texts_file=None):
+    def __init__(self, db, cfg, run_id, fixture=False, cache=None, texts_file=None, plan=None):
         self.db, self.cfg, self.q, self.fixture, self.cache = db, cfg, kb_queries(), fixture, cache
+        self.plan = [] if fixture else load_plan() if plan is None else plan   # retirements.toml: dates, replacements
         row = db.execute("SELECT run_id, snapshot_at, status FROM run WHERE run_id = ?", (run_id,)).fetchone()
         if not row:
             raise SystemExit(f"the block has no run {run_id}")
@@ -452,9 +493,10 @@ def scopes(b):
         # the API's status is its worst team's, in the owner view's words: one stalled team holds the date
         word = next((w for k, w in (("stalled", "STALLED"), ("blocked", "blocked"), ("moving", "moving")) if k in st),
                     "done")
-        rows.append([r, s, n, teams[(r, s)], st.count("stalled"), word])
+        rows.append([r, s, n, teams[(r, s)], st.count("stalled"), word, *plan_for(b.cfg, b.plan, r, s)])
     return page(b, "scopes", "Retiring APIs", {}, [table("Retiring APIs", ["repo", "symbol", "call sites", "teams",
-                                                                           "stalled teams", "status"], rows)])
+                                                                           "stalled teams", "status", "replacement",
+                                                                           "removal date"], rows)])
 
 
 # The pipeline's steps as each leaves rows in the block, per repository: (step, what it makes, the query counting a

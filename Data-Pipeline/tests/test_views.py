@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 import urllib.error
 import urllib.request
@@ -430,8 +431,42 @@ class Home(unittest.TestCase):
     def test_scopes_lists_every_repo_and_symbol(self):
         v = V.route(self.b, "/api/scopes")[0]
         self.assertEqual([(s["title"], s["columns"], s["rows"]) for s in v["sections"]],
-                         [("Retiring APIs", ["repo", "symbol", "call sites", "teams", "stalled teams", "status"],
-                           [[K.REPO, K.SYMBOL, 13, 6, 3, "STALLED"]])])  # 3 of 6 stalled: the worst team's status
+                         [("Retiring APIs", ["repo", "symbol", "call sites", "teams", "stalled teams", "status",
+                                             "replacement", "removal date"],
+                           [[K.REPO, K.SYMBOL, 13, 6, 3, "STALLED", "", ""]])])  # 3 of 6 stalled: the worst's status
+
+
+class Plan(unittest.TestCase):
+    """retirements.toml: each API's replacement and removal date, for the website only (never meridian.toml, which is
+    hashed into the run id and the texts' key)."""
+    CFG = {"datasets": {"pk": {"repos": [{"repo": "a/one"}, {"repo": "b/two"}],
+                               "symbols": [{"name": "url", "module": "django.conf.urls"},
+                                           {"name": "old", "module": "x.y"}]}}}
+
+    def plan(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "retirements.toml"
+            f.write_text(text, encoding="utf-8")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return V.load_plan(f)
+
+    def test_the_repos_entry_wins_and_the_known_swap_fills_in(self):
+        plan = self.plan('[[api]]\nmodule = "x.y"\nname = "old"\nreplacement = "x.new"\ndue = "2027-01-31"\n\n'
+                         '[[api]]\nrepo = "b/two"\nmodule = "x.y"\nname = "old"\ndue = "2026-12-31"\n\n'
+                         '[[api]]\nrepo = "a/one"\nmodule = "django.conf.urls"\nname = "url"\ndue = "2027-03-01"\n')
+        self.assertEqual(V.plan_for(self.CFG, plan, "a/one", "old"), ("x.new", "2027-01-31"))
+        self.assertEqual(V.plan_for(self.CFG, plan, "b/two", "old"), ("x.new", "2026-12-31"))
+        self.assertEqual(V.plan_for(self.CFG, plan, "a/one", "url"), ("django.urls.re_path", "2027-03-01"))
+        self.assertEqual(V.plan_for(self.CFG, plan, "b/two", "url"), ("django.urls.re_path", ""))
+        self.assertEqual(V.plan_for(self.CFG, [], "a/one", "gone"), ("", ""))
+
+    def test_a_bad_entry_is_skipped_not_a_failed_start(self):
+        self.assertEqual(self.plan('[[api]]\nname = "x"\n\n[[api]]\nmodule = "m"\nname = "n"\ndue = "soon"\n'), [])
+        self.assertEqual(V.load_plan(Path("/no/such/retirements.toml")), [])
+
+    def test_the_committed_plan_reads(self):
+        self.assertIsInstance(V.load_plan(), list)
+        self.assertTrue(V.PLAN.is_file())
 
 
 class Export(unittest.TestCase):

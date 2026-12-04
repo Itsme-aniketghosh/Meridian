@@ -27,7 +27,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir tree-sitter==0.23.2 tree-sitter-python==0.23.6
 # What views.py reads: the package, its config and schema, the KB's named queries, the committed LLM cache (read
 # only, the LLM is never called) and the fixture acme/shop (tests/test_kb.py builds it, decision 8)
-COPY Data-Pipeline/meridian.toml Data-Pipeline/settings.toml Data-Pipeline/schema.sql Data-Pipeline/KNOWLEDGE-BASE.md Data-Pipeline/
+COPY Data-Pipeline/meridian.toml Data-Pipeline/retirements.toml Data-Pipeline/settings.toml Data-Pipeline/schema.sql Data-Pipeline/KNOWLEDGE-BASE.md Data-Pipeline/
 COPY Data-Pipeline/llm_cache/ Data-Pipeline/llm_cache/
 # The block's texts, saved once per block (views.py --save-texts): read at start instead of written (~95 s)
 COPY Data-Pipeline/views_cache/ Data-Pipeline/views_cache/

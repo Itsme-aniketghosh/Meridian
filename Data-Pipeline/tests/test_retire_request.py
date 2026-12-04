@@ -12,6 +12,7 @@ from unittest import mock
 from meridian import retire_request as R
 
 CONFIG = Path(__file__).resolve().parents[1] / "meridian.toml"
+PLAN = CONFIG.parent / "retirements.toml"
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "retire.yml"
 
 
@@ -74,17 +75,20 @@ class Add(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def run_on(self, issue_body):
+    def run_on(self, issue_body, with_plan=False):
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d) / "meridian.toml"
             cfg.write_text(CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+            plan = Path(d) / "retirements.toml"
+            plan.write_text(PLAN.read_text(encoding="utf-8"), encoding="utf-8")
             out = Path(d) / "out"
             env = {"ISSUE_BODY": issue_body, "ISSUE": "42", "GITHUB_OUTPUT": str(out), "RUNNER_TEMP": d}
             with mock.patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
                 self.assertEqual(R.main(["--config", str(cfg)]), 0)
             got = dict(ln.split("=", 1) for ln in out.read_text().splitlines())
             pr = Path(got["body"]).read_text() if "body" in got else None
-            return got, cfg.read_text(encoding="utf-8"), pr
+            out = got, cfg.read_text(encoding="utf-8"), pr
+            return out + (plan.read_text(encoding="utf-8"),) if with_plan else out
 
     def test_a_request_becomes_a_change(self):
         got, text, pr = self.run_on(body(due="2027-03-01"))
@@ -93,6 +97,29 @@ class Main(unittest.TestCase):
         self.assertIn('{ name = "patterns", module = "django.conf.urls" }', text)
         self.assertIn("Closes #42", pr)
         self.assertIn("Removal date: 2027-03-01", pr)
+
+    def test_a_date_goes_to_the_plan_not_meridian_toml(self):
+        got, text, pr, plan = self.run_on(body(replacement="django.urls.path", due="2027-03-01"), with_plan=True)
+        want = {"repo": "wagtail/wagtail", "module": "django.conf.urls", "name": "patterns",
+                "replacement": "django.urls.path", "due": "2027-03-01"}
+        self.assertEqual(tomllib.loads(plan)["api"], [want])
+        self.assertNotIn("2027", text)
+        self.assertIn("retirements.toml", pr)
+
+    def test_a_tracked_api_can_get_or_change_its_date(self):
+        got, text, pr, plan = self.run_on(body(name="url", due="2027-03-01"), with_plan=True)
+        self.assertEqual(got["title"], "Plan the retirement of django.conf.urls.url in wagtail/wagtail")
+        self.assertEqual(text, CONFIG.read_text(encoding="utf-8"))   # meridian.toml untouched
+        self.assertEqual(tomllib.loads(plan)["api"][-1]["due"], "2027-03-01")
+        self.assertIn("after its next deploy", pr)
+
+    def test_a_new_date_replaces_the_old_one(self):
+        old = R.plan("# head\n", {"repo": "a/b", "module": "m", "name": "n", "replacement": "", "due": "2027-01-01"})
+        old = R.plan(old, {"repo": "c/d", "module": "m", "name": "n", "replacement": "", "due": "2027-02-01"})
+        new = R.plan(old, {"repo": "a/b", "module": "m", "name": "n", "replacement": "m.x", "due": "2027-05-01"})
+        self.assertTrue(new.startswith("# head\n"))
+        self.assertEqual([(e["repo"], e["due"]) for e in tomllib.loads(new)["api"]],
+                         [("c/d", "2027-02-01"), ("a/b", "2027-05-01")])
 
     def test_a_refusal_changes_nothing(self):
         got, text, pr = self.run_on(body(name="url"))

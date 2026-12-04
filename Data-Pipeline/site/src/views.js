@@ -27,26 +27,29 @@ function RetireForm({ repos, all, newIssue, onTracked, onCancel }) {
   const submit = (e) => {
     e.preventDefault();
     const have = all.find((r) => r.repo === v.repo && r.symbol === v.name);
-    if (have) { setWhy(`Already tracked: ${v.name} in ${v.repo} is selected in the list below.`); return onTracked(have); }
+    // already tracked: only its plan can change (retirements.toml), so it needs a removal date or a replacement
+    if (have && !v.due && !v.replacement) { setWhy(`Already tracked: ${v.name} in ${v.repo} is selected in the list below. Add a removal date or a replacement to set its plan.`); return onTracked(have); }
     if (!IDENT.test(v.name)) return setWhy("The API name is one Python name, like url or ugettext.");
     if (!DOTTED.test(v.module)) return setWhy("The module is a dotted Python path, like django.conf.urls.");
     if (v.replacement && !DOTTED.test(v.replacement)) return setWhy("The replacement is a dotted Python path, like django.urls.re_path.");
     const req = { repo: v.repo, name: v.name, module: v.module, replacement: v.replacement, due: v.due };
     const body = [
-      `Please track this API in Meridian.`, ``,
+      have ? `Please set this API's retirement plan in Meridian.` : `Please track this API in Meridian.`, ``,
       `- Repository: ${v.repo}`, `- API: \`${v.name}\` from \`${v.module}\``,
       v.replacement ? `- Replacement: \`${v.replacement}\`` : null, v.due ? `- Removal date: ${v.due}` : null, ``,
-      `Meridian replies here with a config change for a teammate to approve (\`${line}\` in \`Data-Pipeline/meridian.toml\`).`,
-      `Once it's merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`, ``,
+      ...(have ? [`Meridian replies here with a change to \`Data-Pipeline/retirements.toml\` for a teammate to approve. Once it's merged, the website shows it after its next deploy.`, ``]
+        : [`Meridian replies here with a config change for a teammate to approve (\`${line}\` in \`Data-Pipeline/meridian.toml\`).`,
+          `Once it's merged, the next full pipeline run finds every call site, by team. The website shows it once that run's data is deployed.`, ``]),
       `<!-- meridian-retire ${JSON.stringify(req)} -->`,
     ].filter((x) => x !== null).join("\n");
-    const url = `${newIssue}?${new URLSearchParams({ title: `Retire ${v.module}.${v.name} in ${v.repo}`, body })}`;
+    const url = `${newIssue}?${new URLSearchParams({ title: `${have ? "Plan the retirement of" : "Retire"} ${v.module}.${v.name} in ${v.repo}`, body })}`;
     setWhy(""); setSent(url);
     window.open(url, "_blank", "noopener,noreferrer");
   };
   return html`<form id="retire-form" class="retire" onSubmit=${submit} aria-labelledby="retire-h">
     <div><h2 id="retire-h">Retire an API</h2><p class="sub" style=${{ whiteSpace: "normal" }}>Submit the GitHub issue this opens, and Meridian replies with a config change for a teammate to approve.
-      Once it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.</p></div>
+      Once it's merged, the next full pipeline run finds every call site, by team, and the site shows it once that run's data is deployed.
+      For an API already tracked, pick it and add a removal date or a replacement to set its plan.</p></div>
     <div class="retire-f">
       <label htmlFor="rt-repo">Repository<select id="rt-repo" class="field" required autoFocus value=${repo} onChange=${set("repo")}>
         ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}</select></label>
@@ -106,7 +109,7 @@ export function Retirements({ go, params, level, team }) {
           ${rows.length ? rows.map((r, idx) => html`<${React.Fragment} key=${r.repo + r.symbol}>
             ${idx === 0 || GROUP[rows[idx - 1].status] !== GROUP[r.status] ? html`<div class="group-h">${GROUP[r.status] || "Other"}</div>` : null}
             <button class="row c-scope" aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => open(idx)}>
-            <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}${r.teams > 1 ? html` <span class="muted">· ${nn(r.teams, "team")}</span>` : null}</span></span>
+            <span style=${{ minWidth: 0 }}><span class="name mono">${r.symbol}</span><span class="sub mono">${r.repo}${r.teams > 1 ? html` <span class="muted">· ${nn(r.teams, "team")}</span>` : null}</span>${r["removal date"] ? html`<${DueTag} due=${r["removal date"]} />` : null}</span>
             <${Status} s=${r.status} />
             <span class="next">${nextStep(r, ownerOf(r)) ?? html`<span class="muted">Reading…</span>`}</span>
             <span class="r">${n(r["call sites"])}</span></button><//>`) : html`<p class="empty">${!all.length ? "No API being retired has call sites left." : mineOnly && !q && !only ? `${short(team)} doesn't call any API being retired.` : "No API matches."}</p>`}
@@ -176,6 +179,14 @@ const MONTH = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { month:
 
 /* One retiring API, as a decision: where it stands in one sentence, then what to do next and why it's stuck. Built
    from the owner, staff and (one team) consumer views; nothing here is new data */
+/* The retirement plan (retirements.toml, via /api/scopes): what replaces an API, and when it's removed. Days count
+   from today, not the snapshot: a removal date is a real date in the team's calendar */
+const planOf = (sc, repo, symbol) => { const r = sc && recs(sec(sc, "Retiring APIs")).find((x) => x.repo === repo && x.symbol === symbol);
+  return { replacement: (r && r.replacement) || "", due: (r && r["removal date"]) || "" }; };
+const daysTo = (due) => Math.round((Date.parse(due + "T00:00:00Z") - Date.now()) / 864e5);
+const dueWords = (due) => { const d = daysTo(due);
+  return d < 0 ? `${nn(-d, "day")} past its removal date` : d === 0 ? "Removal is today" : `Remove by ${fmt(due)} · ${nn(d, "day")} left`; };
+const DueTag = ({ due }) => (due ? html`<span class=${"due" + (daysTo(due) < 0 ? " late" : daysTo(due) <= 30 ? " soon" : "")}>${dueWords(due)}</span>` : null);
 function Brief({ m, go }) {
   const own = useApi(`/api/owner/${encodeURIComponent(m.symbol)}` + qs({ repo: m.repo }));
   const staff = useApi("/api/staff" + qs({ repo: m.repo, symbol: m.symbol }));
@@ -202,6 +213,7 @@ function Brief({ m, go }) {
   const problems = staff.data.sections.filter((s) => /^(Collisions|Duplicates|Vague tickets)/.test(s.title) && s.rows && s.rows.length);
   return html`<div class="peek-in">
     ${head}
+    ${m.replacement || m["removal date"] ? html`<p class="plan">${m.replacement ? html`<span>Use <code>${m.replacement}</code> instead</span>` : null}<${DueTag} due=${m["removal date"]} /></p>` : null}
     <p class="brief"><b>${nn(m["call sites"], "call")} ${where}.</b> ${state} ${tix}</p>
     <div class="section"><div class="section-h"><h2>What to do next</h2></div><div>
       ${!tickets ? html`<${Step} dot="held" title="Put it on someone's plate" detail=${one ? "A ticket with every file and line, ready to paste into your tracker" : `One ticket per team, ${nn(teams.length, "team")}, with every file and line`} act="Raise a ticket" onClick=${to.tickets} />` : null}
@@ -219,10 +231,11 @@ function Brief({ m, go }) {
 const STALL_WORD = { STALLED: "STALLED", blocked: "blocked", moving: "moving", done: "done" };
 export function Migration({ go, params }) {
   const path = params.symbol ? `/api/owner/${encodeURIComponent(params.symbol)}` + qs({ repo: params.repo }) : null;
-  const scopes = useApi(params.symbol ? null : "/api/scopes");
-  useEffect(() => { const r = scopes.data && recs(sec(scopes.data, "Retiring APIs"))[0]; if (r) go("owner", { symbol: r.symbol, repo: r.repo }, true); }, [scopes.data]);
+  const scopes = useApi("/api/scopes");
+  useEffect(() => { const r = !params.symbol && scopes.data && recs(sec(scopes.data, "Retiring APIs"))[0]; if (r) go("owner", { symbol: r.symbol, repo: r.repo }, true); }, [scopes.data]);
   const { data: v, error, loading } = useApi(path);
-  const [i, setI] = useState(0), [due, setDue] = useState("");
+  const [i, setI] = useState(0), [picked, setDue] = useState(null);
+  const plan = planOf(scopes.data, params.repo || (v && v.scope.repo), params.symbol), due = picked ?? plan.due;
   const teams = v ? recs(sec(v, "Per team")).sort((a, b) => b.left - a.left || a.team.localeCompare(b.team)) : [];   // the most calls left first
   const reasons = v ? sec(v, "Possible reasons, for each stalled team") : null;
   const repo = v ? v.scope.repo : params.repo;
@@ -246,13 +259,14 @@ export function Migration({ go, params }) {
   return html`<div class="content">
     <div class="list-col">
       <${DataLine} meta=${v.meta} />
-      <${Head} title=${html`<code>${v.scope.symbol}</code>`} sub=${html`<span class="mono">${repo}</span> · ${nn(teams.length, "team")} still ${teams.length === 1 ? "calls" : "call"} it`} />
+      <${Head} title=${html`<code>${v.scope.symbol}</code>`} sub=${html`<span class="mono">${repo}</span> · ${nn(teams.length, "team")} still ${teams.length === 1 ? "calls" : "call"} it${plan.replacement ? html` · use <code>${plan.replacement}</code> instead` : null}`} />
       <p class="brief"><b>${n(done.removed)} of ${nn(done["call sites"], "call")} removed.</b> ${eta["estimated done"] ? `At this pace it's done by ${fmt(eta["estimated done"])}.` : "Nothing was removed recently, so there's no finish date to project."}
         ${nStalled ? ` ${nn(nStalled, "team")} ${nStalled === 1 ? "has" : "have"} stalled: pick one to see why and what to do.` : ""}</p>
       <div class="filters"><label class="sub" for="due">Removal date</label>
         <input id="due" class="field" type="date" value=${due} onInput=${(e) => setDue(e.target.value)} style=${{ flex: "0 0 auto" }} />
         ${verdict ? html`<span class="status"><span class=${"dot " + verdict[0]} aria-hidden="true"></span><span class="word">${verdict[1]}</span>${verdict[2] ? html`<span class="since">${verdict[2]}</span>` : null}</span>`
-          : html`<span class="sub">Pick a date to see if the migration makes it, and what each team needs a week</span>`}</div>
+          : html`<span class="sub">Pick a date to see if the migration makes it, and what each team needs a week</span>`}
+        ${plan.due && due === plan.due ? html`<span class="sub">The planned date</span>` : plan.due ? html`<button class="btn ghost sm" onClick=${() => setDue(null)}>Back to the planned ${fmt(plan.due)}</button>` : null}</div>
       <div class="section"><div class="section-h"><h2>Teams</h2><small>Most calls left first · J / K to move · Enter opens the team's list</small></div>
         <div class="list"><div class=${"cols c-team" + wait} aria-hidden="true"><span>Team</span><span class="r">Left</span><span>Status</span>${wait ? null : html`<span>Waiting on</span>`}</div>
           ${teams.map((x, idx) => html`<button key=${x.team} class=${"row c-team" + wait} aria-current=${idx === i ? "true" : "false"} onClick=${() => setI(idx)} onDoubleClick=${() => openTeam(idx)}>
@@ -401,7 +415,7 @@ function issueUrl(newIssue, title, body) {
    Built from the draft's facts (views.py), so it says nothing the data doesn't */
 const MIN_A_CALL = 10;   // My work's estimate: about 10 minutes a call
 const estimate = (calls) => { const h = Math.round(calls * MIN_A_CALL / 30) / 2; return h < 1 ? "under an hour" : `about ${h} ${h === 1 ? "hour" : "hours"}`; };
-function ticketDoc(t, symbol, repo, teamPage) {
+function ticketDoc(t, symbol, repo, teamPage, plan = {}) {
   const f = t.facts || {}, team = short(f.team || t.team);
   if (!f.count) return null;
   const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites || a.path.localeCompare(b.path));
@@ -410,12 +424,12 @@ function ticketDoc(t, symbol, repo, teamPage) {
   return {
     title: `Replace ${symbol} in ${team}: ${nn(f.count, "call")} in ${nn(files.length, "file")}`,
     sections: [
-      ["Why", [`\`${symbol}\` is being retired in ${repo}. ${team} still calls it ${f.count === 1 ? "once" : `${n(f.count)} times`}, and no ticket covers this work yet.`]],
-      ["What to do", [`Replace each call with its replacement.${first && files.length > 1 ? ` Start with \`${tail(first.path)}\`, which holds ${n(first.sites)} of the ${n(f.count)}.` : ""}`]],
+      ["Why", [`\`${symbol}\` is being retired in ${repo}${plan.due ? ` and removed on ${fmt(plan.due)}` : ""}. ${team} still calls it ${f.count === 1 ? "once" : `${n(f.count)} times`}, and no ticket covers this work yet.`]],
+      ["What to do", [`Replace each call with ${plan.replacement ? `\`${plan.replacement}\`` : "its replacement"}.${first && files.length > 1 ? ` Start with \`${tail(first.path)}\`, which holds ${n(first.sites)} of the ${n(f.count)}.` : ""}`]],
       ["Files", [...top.map((x) => ({ path: x.path, text: `: ${nn(x.sites, "call")}` })),
         ...(rest.length ? [rest.every((x) => x.sites === 1) ? `${nn(rest.length, "more file")} with 1 call each` : `${nn(rest.length, "more file")}, ${nn(restCalls, "call")}`] : [])],
         teamPage ? `Every line, with the ready-made swaps: ${teamPage}` : null],
-      ["Done when", [`Nothing in ${team} calls \`${symbol}\``, "The tests pass"]],
+      ["Done when", [`Nothing in ${team} calls \`${symbol}\``, "The tests pass", ...(plan.due ? [`Merged before ${fmt(plan.due)}`] : [])]],
       ["Estimate", [`${estimate(f.count).replace(/^./, (c) => c.toUpperCase())} (about ${MIN_A_CALL} minutes a call)`]],
     ],
   };
@@ -435,10 +449,10 @@ function renderTicket(doc, form, link) {
   }
   return out.join("\n").trim();
 }
-function TicketCard({ t, symbol, repo, id, copied, copy, newIssue, link, teamPage }) {
+function TicketCard({ t, symbol, repo, id, copied, copy, newIssue, link, teamPage, plan }) {
   const f = t.facts || {};
   const files = [...(f.files || [])].sort((a, b) => b.sites - a.sites);
-  const doc = ticketDoc(t, symbol, repo, teamPage);
+  const doc = ticketDoc(t, symbol, repo, teamPage, plan);
   const title = doc ? doc.title : t.body.split("\n")[0].replace(NO_DRAFT, "");
   const [open, setOpen] = useState(false), [edit, setEdit] = useState(false), [text, setText] = useState(null), [form, setForm] = useState("jira");
   const fallback = bySite([title, ...t.body.split("\n").slice(1)].join("\n"));
@@ -466,9 +480,10 @@ export function Tickets({ params, team }) {
   const [copied, copy] = useCopy();
   const sys = useSystem(), newIssue = sys && sys.links && sys.links.new_issue;
   const [mineOnly, setMineOnly] = useState(false);
+  const scopes = useApi("/api/scopes");
   if (loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
-  const symbol = v.scope.symbol, by = (p) => v.sections.find((s) => p.test(s.title));
+  const symbol = v.scope.symbol, by = (p) => v.sections.find((s) => p.test(s.title)), plan = planOf(scopes.data, v.scope.repo, symbol);
   const allDrafts = (by(/^Drafts$/) || { texts: [] }).texts;
   const hasMine = team && allDrafts.some((t) => t.team === team);
   const drafts = mineOnly && hasMine ? allDrafts.filter((t) => t.team === team) : allDrafts;
@@ -483,7 +498,7 @@ export function Tickets({ params, team }) {
     <${Head} title="Raise a ticket" sub=${html`<span>For <code>${symbol}</code> in <span class="mono">${v.scope.repo}</span>: the tickets your tracker is missing, written from the code. Open one as a GitHub issue, or copy it into Jira or Slack. Meridian never files anything itself.</span>`} />
     ${hasMine ? html`<div class="filters"><${TeamSeg} team=${team} mine=${mineOnly} set=${setMineOnly} count=${allDrafts.filter((t) => t.team === team).length} total=${allDrafts.length} /></div>` : null}
     ${drafts.length ? html`<div class="section"><div class="section-h"><h2>Tickets to raise</h2><small>${nn(drafts.length, "team")} with work and no ticket</small></div>
-      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} repo=${v.scope.repo} id=${"t" + k} copied=${copied} copy=${copy} newIssue=${newIssue} link=${link}
+      <div class="tickets">${drafts.map((t, k) => html`<${TicketCard} key=${t.team || k} t=${t} symbol=${symbol} repo=${v.scope.repo} id=${"t" + k} copied=${copied} copy=${copy} newIssue=${newIssue} link=${link} plan=${plan}
         teamPage=${t.team ? `${location.origin}${location.pathname}#/team/${encodeURIComponent(t.team)}?${new URLSearchParams({ repo: v.scope.repo, symbol })}` : null} />`)}</div></div>` : null}
     ${fix.length ? html`<div class="section"><div class="section-h"><h2>Tickets to fix</h2><small>Already in your tracker, but they won't get the work done as written</small></div>
       <div class="tickets">${fix.map((x, k) => html`<div class="ticket" key=${x.ticket + k}><div class="ticket-h"><b class="mono">${x.ticket}</b><span class="sub">${x.problem}</span></div>
