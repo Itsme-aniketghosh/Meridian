@@ -1,0 +1,13 @@
+# The retirement plan: each retiring API's replacement and removal date. The website shows them on Retirements and in
+# the tickets it drafts. Read by the website only (meridian/views.py load_plan): no pipeline step reads this file, so
+# a new date re-runs nothing. Which APIs are tracked at all stays in meridian.toml [datasets.*] symbols.
+#
+# The website's Retire an API adds an entry here through .github/workflows/retire.yml, in a PR a teammate approves.
+# One entry per API:
+#
+#   [[api]]
+#   repo = "wagtail/wagtail"              # optional: only this repository; without it, every repository tracking it
+#   module = "django.conf.urls"
+#   name = "url"
+#   replacement = "django.urls.re_path"   # optional: else the known one-line swap, when Meridian has one
+#   due = "2027-03-31"                    # optional: the removal date, YYYY-MM-DD

@@ -158,3 +158,11 @@ a.gh:hover svg, a.gh:focus-visible svg { color: var(--text); }
 .cg-node.go { cursor: pointer; }
 .cg-node.go:hover rect, .cg-node.go:focus-visible rect { stroke: var(--text); }
 circle.hs-go { cursor: pointer; }
+
+/* the retirement plan: what replaces an API and when it's removed (retirements.toml) */
+.due { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.due.soon { color: var(--amber); }
+.due.late { color: var(--red); }
+.plan { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 0 0 10px; font-size: 13px; color: var(--text-2); }
+.plan .due { display: inline; margin: 0; font-size: 13px; }
+.scope-note.warn { color: var(--amber); }

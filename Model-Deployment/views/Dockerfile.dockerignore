@@ -9,6 +9,7 @@
 !Data-Pipeline/site/src/
 !Data-Pipeline/site/public/
 !Data-Pipeline/meridian.toml
+!Data-Pipeline/retirements.toml
 !Data-Pipeline/settings.toml
 !Data-Pipeline/schema.sql
 !Data-Pipeline/KNOWLEDGE-BASE.md
