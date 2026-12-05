@@ -45,10 +45,11 @@ export function readChange(text) {
   }
   return [...files].map(([p, [a, d]]) => [a, d, p]);
 }
-/* Spark's top-level folders: a pasted change with none of them is from another codebase, and the model only knows
-   Spark's history (Model-Pipeline model.toml [data] repo), so the page says the score is a rough guide there */
-const SPARK_DIRS = /^(assembly|bin|build|common|conf|connector|core|data|dev|docs|examples|external|graphx|hadoop-cloud|launcher|mllib|mllib-local|project|python|R|repl|resource-managers|sbin|sql|streaming|tools)\//;
-const looksLikeSpark = (rows) => rows.some((r) => SPARK_DIRS.test(r[2]) || r[2].includes("org/apache/spark"));
+/* Spark's top-level folders: a pasted change with a file outside them (and outside Spark's root) is from another
+   codebase, and the model only knows Spark's history (Model-Pipeline model.toml [data] repo), so the page says the
+   score is a rough guide there */
+const SPARK_DIRS = /^(\.github|\.mvn|assembly|bin|binder|build|common|conf|connector|core|data|dev|docs|examples|external|graphx|hadoop-cloud|launcher|licenses|licenses-binary|mllib|mllib-local|project|python|R|repl|resource-managers|sbin|sql|streaming|tools|udf|ui-test)\//;
+const looksLikeSpark = (rows) => rows.every((r) => !r[2].includes("/") || SPARK_DIRS.test(r[2]) || r[2].includes("org/apache/spark"));
 export function PasteChange({ run, busy }) {
   const [text, setText] = useState(""), [subject, setSubject] = useState("");
   const rows = text.trim() ? readChange(text) : [];
