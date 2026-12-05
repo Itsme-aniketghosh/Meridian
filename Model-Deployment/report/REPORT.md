@@ -765,7 +765,7 @@ Each criterion, the evidence, and where the report shows it.
 ## Appendix D. Cost
 
 - Target: under $10 for the phase. It was raised from $5 on Nov 28 for the Airflow VM and the expo's warm instances.
-- Budget: $25 for Nov 17 – Dec 7, alerts at 50, 90 and 100%, counted before credits. With credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
+- Budget: $25 for Nov 17 – Dec 31 (extended past the expo in #240), alerts at 50, 90 and 100%, counted before credits. With credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
 - Idle cost of the services: about $0. Cloud Run bills only while a request runs; the buckets keep no soft-deleted copies; alerts, uptime checks, dashboard, SLOs and log-based metrics are free at this volume ([`infra/terraform/README.md`](../../infra/terraform/README.md)).
 - The one idle cost is the Airflow VM: about $12 a month on its ~4 h daily window, about $5 for the rest of the phase (approved Nov 25).
 - Measured: integration tests about $0.13; a refresh run about 1 cent; $0.032 per 1,000 scores at list price on the dashboard (Dec 3).
