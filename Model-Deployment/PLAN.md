@@ -187,7 +187,7 @@ Cut from the top if behind: C8 docs → C4 live matches → the dashboard (keep 
 
 ## 11. Schedule
 
-**Due Mon Dec 7.** Work starts **Thu Nov 19** (day 1); Wed Nov 18 is an optional head start for the decisions and reading the packets. Code freeze is **Wed Dec 2** at the end of the day, so the fresh-machine run, the video and the report have their own days. **Plumbing first, then the front:** everything through integration on Thu Nov 26 is the deployment itself. The front-end sprint (the website, the views on Cloud Run) runs Fri Nov 27 – Tue Dec 1, through Thanksgiving, led by Aniket, with everyone's ideas. Slack: **Tue Dec 1** (front polish and catch-up only) and **Sun Dec 6** before the deadline (Sat Dec 5 is the first expo rehearsal). Anything late uses the first block, then follows the cut order (§10); it never eats the second.
+**Due Mon Dec 7.** Work starts **Thu Nov 19** (day 1); Wed Nov 18 is an optional head start for the decisions and reading the packets. Code freeze was planned for **Wed Dec 2** at the end of the day and came on Thu Dec 3 (tag `freeze-dec3`; the live website is tag `expo-freeze-2026-12-04`), so the fresh-machine run, the video and the report have their own days. **Plumbing first, then the front:** everything through integration on Thu Nov 26 is the deployment itself. The front-end sprint (the website, the views on Cloud Run) runs Fri Nov 27 – Tue Dec 1, through Thanksgiving, led by Aniket, with everyone's ideas. Slack: **Tue Dec 1** (front polish and catch-up only) and **Sun Dec 6** before the deadline (Sat Dec 5 is the first expo rehearsal). Anything late uses the first block, then follows the cut order (§10); it never eats the second.
 
 | Date | Rochan | Rachna | Chaitali | Utkarsh | Vishwa |
 |---|---|---|---|---|---|
@@ -205,7 +205,7 @@ Cut from the top if behind: C8 docs → C4 live matches → the dashboard (keep 
 | Sun Nov 29, day 11 | C4: live matches wired, counted | latency and cost check | every pass bar checked, with its evidence | retrain → deploy rerun on a new block | the views' pages the website links to, checked |
 | Mon Nov 30, day 12 | **Check-in: every pass bar met or cut by §10. Report sections drafted** | | | | |
 | Tue Dec 1 | **Front polish and catch-up only, nothing new starts** | | | | |
-| Wed Dec 2, day 13 | **Code freeze, end of day. Every report section in** | | | | |
+| Wed Dec 2, day 13 | **Code freeze, end of day. Every report section in** (the freeze came Dec 3: `freeze-dec3`, then `expo-freeze-2026-12-04`, the live tag) | | | | |
 
 | Date | Aniket |
 |---|---|

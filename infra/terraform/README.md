@@ -15,7 +15,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Secret Manager: the names only, stored in us-east1 | `secrets`: `MERIDIAN_SLACK_WEBHOOK`, `MERIDIAN_GITHUB_DISPATCH` | S7, D3 |
 | Budget: $25 for Nov 17 – Dec 7, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
 | Uptime checks on the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and 6 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
-| A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 4 log-based metrics from the D5 lines ([Dashboard](#dashboard-slos-and-cost-s6)) | `slo`, `cost` | S6 |
+| A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 6 log-based metrics from the D5 lines ([Dashboard](#the-dashboard)) | `slo`, `cost` | S6 |
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
 | Access for the people who deploy and run the refresh job by hand: that job, not the project ([Add or remove a person](#add-or-remove-a-person)) | `refresh_developers` in `terraform.tfvars`, so no email is in git | S4 |
 
@@ -195,7 +195,7 @@ That removes everything except `meridian-models`. That repository is released fr
 
 The guard stops accidents, not intent: deleting `guard.tf`, or `terraform state rm` or `taint` on the guard, gets past it. It also protects only runs from a checkout that has `guard.tf`.
 
-A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, still to come) must start Terraform on that project's own state bucket with `terraform init -reconfigure`, never `-migrate-state`, which would copy the team's state.
+A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`) must start Terraform on that project's own state bucket with `terraform init -reconfigure`, never `-migrate-state`, which would copy the team's state.
 
 ## Alerts (S6)
 
@@ -243,15 +243,15 @@ A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, sti
 | Cost per 1,000 scores | Cloud Run's list price for the service's instance time and requests, over the scores it answered |
 
 **Below it, why:**
-- **Drift:** the PSI of each top feature at each nightly check, with the retrain line. It shows how close each feature is getting to the bar, not only the verdict.
-- **Nightly refresh runs** by outcome: ok, nothing new, failed.
-- **5xx share and p95 latency**, website and scoring on the same chart, against the alerts' bars.
-- **Incidents from all 6 alerts.**
+- Drift: the PSI of each top feature at each nightly check, with the retrain line. It shows how close each feature is getting to the bar, not only the verdict.
+- Nightly refresh runs by outcome: ok, nothing new, failed.
+- 5xx share and p95 latency, website and scoring on the same chart, against the alerts' bars.
+- Incidents from all 6 alerts.
 
 **The three collapsed groups:**
-- **Website detail:** requests by class, latency, cold starts against the uptime check's timeout, instances against `max_instances` (plus the expo's `[warm]` line while it's on), and uptime by region.
-- **Scoring detail:** both SLO budgets and the cost over time, requests, latency, cold starts against PLAN §6's 15 s, instances, scores per hour by model version (a canary shows two), and uptime by region.
-- **Data and model detail:** refresh run time (p50 and p99 per day), drift verdicts per day, the Airflow VM's uptime, and billable seconds for the website, scoring and the job.
+- Website detail: requests by class, latency, cold starts against the uptime check's timeout, instances against `max_instances` (plus the expo's `[warm]` line while it's on), and uptime by region.
+- Scoring detail: both SLO budgets and the cost over time, requests, latency, cold starts against PLAN §6's 15 s, instances, scores per hour by model version (a canary shows two), and uptime by region.
+- Data and model detail: refresh run time (p50 and p99 per day), drift verdicts per day, the Airflow VM's uptime, and billable seconds for the website, scoring and the job.
 
 **The SLOs and the cost** (`dashboard.tf`):
 - **The bars are the plan's.** The error budget is the 5xx alert's 1% (`[slo] availability_goal`, which a test keeps at 1 − `[service_alerts] error_rate`). The latency budget is the p95 bar. The window is `[slo] window_days`.
@@ -352,13 +352,13 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 - **The website** is billed only while a request runs (`cpu_idle`) and scales to zero, like the endpoint: cents.
 - **The expo's warm instances** ([Warm instances](#warm-instances-the-expo)): one of each service for ~20 hours, at most ~$4 together even at the full rate in `[cost]` (1 vCPU each, 1 + 2 GiB); an idle instance bills less.
 - **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
-- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, about $6 by Dec 8**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
+- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: about $12 a month, about $6 by Dec 8. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
 - **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
-- **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
+- **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#the-dashboard)).
 - **The budget** covers Nov 17 – Dec 7, not a calendar month.
-  - **When:** at $12.50, $22.50 and $25 of use.
-  - **Who:** the billing account's administrators and users, plus the team's emails from `terraform.tfvars`.
-  - **Before credits:** with credits counted, the bill stays at $0 and no alert would ever fire.
+  - When: at $12.50, $22.50 and $25 of use.
+  - Who: the billing account's administrators and users, plus the team's emails from `terraform.tfvars`.
+  - Before credits: with credits counted, the bill stays at $0 and no alert would ever fire.
 
 ## Outputs
 

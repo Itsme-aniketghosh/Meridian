@@ -188,7 +188,7 @@ A fully neutral graphite system with three status colours and one cool sequentia
 
 ## Typography
 
-**Display / Body Font:** Geist (Segoe UI, system-ui fallback), weights 400/500/600 from Google Fonts.
+**Display / Body Font:** Geist (Segoe UI, system-ui fallback), weights 400/500/600, self-hosted (`Data-Pipeline/site/public/fonts/`, SIL OFL 1.1).
 **Mono Font:** Geist Mono (ui-monospace, Cascadia Mono, Consolas fallback), at 0.92em.
 
 **Character:** One sans at three weights does all the work; the mono marks the things you could paste into a terminal.

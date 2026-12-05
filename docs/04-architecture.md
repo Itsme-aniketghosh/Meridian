@@ -206,7 +206,7 @@ Each loop changes production only through a rule written before it runs.
 
 | What | Where |
 |---|---|
-| Pipeline | Airflow: daily update DAG, Sunday rebuild DAG (Docker today, GCP not set up) |
+| Pipeline | Airflow: daily update DAG (02:00 UTC), Sunday rebuild DAG (04:00 UTC), in Data-Pipeline's docker compose on one Compute Engine VM that runs only 01:45–06:00 UTC (`infra/terraform/airflow.tf`). Spark's daily update is the Cloud Run refresh job, 03:00 UTC |
 | Push check | GitHub Actions (free) |
 | Site, API | Cloud Run |
 | DB | SQLite on GCS, Cloud SQL once there's a user |
