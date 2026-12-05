@@ -1,6 +1,6 @@
 # Phase 3 work packets
 
-Each person has one folder here with their steps, dates, checklist and "done when". The plan is [Model-Deployment/PLAN.md](../../Model-Deployment/PLAN.md). Due **Mon Dec 7**, code freeze **Wed Dec 2**, **ML Expo Tue Dec 8**, 8:30–1:30 (PLAN §16).
+Each person has one folder here with their steps, dates, checklist and "done when". The plan is [Model-Deployment/PLAN.md](../../Model-Deployment/PLAN.md). Due **Mon Dec 7**, code freeze **Thu Dec 3** (tag `freeze-dec3`; planned for Dec 2; the live website is tag `expo-freeze-2026-12-04`), **ML Expo Tue Dec 8**, 8:30–1:30 (PLAN §16).
 
 | Who | Packet | Steps |
 |---|---|---|
