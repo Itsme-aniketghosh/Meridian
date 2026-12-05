@@ -2,7 +2,7 @@
 
 The expo (8:30–1:30, Google Cambridge) asks for working systems, not slides (PLAN §16). Visitors use the Meridian website, which is served by `meridian-views` on Cloud Run and reads one block. A visitor has a few minutes. They should leave knowing two things: what Meridian does for a team retiring an API, and that it runs and watches itself.
 
-Status, Dec 2 (code freeze): the website is live on Cloud Run, and every code step for the expo is merged. What's left is in the by-day list below: warm instances, the fresh-project run, the walk-through video, rehearsals and the report's last figures.
+Status, Dec 4: the code froze on Dec 3 (tag `freeze-dec3`), and the live website is tag `expo-freeze-2026-12-04` (revision `meridian-views-00037-jar`). Every code step for the expo is merged. What's left is in the by-day list below: warm instances, the fresh-project run's write-up, the walk-through video, rehearsals and the report's last figures.
 
 ## What's on the table
 
@@ -30,7 +30,7 @@ Start on the welcome screen. Pick **Migration lead** (every team) for doors 1 an
    - Its reasons are ranked in the auditor's order (never notified, orphaned owner, test gap with 28 pieces of evidence): reasons, never probabilities.
    - **Copy note** gives the template a lead would paste.
    - Open the team's list: 28 files, riskiest first.
-3. **Score a push** (40 s). Change the role to **Senior engineer**, go to Check a push, pick one of the three Spark examples and press **Score it**.
+3. **Check a push** (40 s). Change the role to **Senior engineer**, go to Check a push, choose **A past Spark commit**, pick one of the three examples and press **Check it**.
    - The live model answers with a review priority and a plain reason: a ranking among past Spark changes, never a raw probability.
    - P9 flags on lines × files, not on the model. The model can't reach the 0.80 precision bar, so it never decides an alert.
    - Nothing blocks a merge.
@@ -57,13 +57,13 @@ The real block has **no `blocked_by` rows**, so it can't show a team waiting on 
 |---|---|
 | Does it name people? | No. Teams only, on every page and in the export. A test renders every page on the real block and fails on any name (S9, `test_views_no_names.py`). |
 | Why doesn't the model raise the alert? | It ranks pushes well (val PR-AUC 0.41 against a 0.12 base rate) but can't reach 0.80 precision at any useful recall, so P9 alerts on lines × files and the model is shown as a ranking. |
-| What does it cost? | About cents a day. It scales to zero, and the uptime check keeps one warm. The dashboard's panel shows cost per 1,000 scores; the phase budget is about $10. |
+| What does it cost? | About cents a day. It scales to zero (`[warm] instances = 0` in `deploy.toml`), and the uptime check's calls often keep one up. For the expo, one instance of each service stays warm from the evening of Dec 7 to 2 pm on Dec 8 (`instances = 1`). The dashboard's panel shows cost per 1,000 scores; the phase budget is about $10. |
 | What happens when a deploy is bad? | The smoke test compares `/score` with the model pipeline's own risk. A canary gets 10% for 3 minutes on errors and p95. Any failure rolls back, and Slack says so. |
 | Does an LLM see my input? | No. Every input is a fixed choice. The texts come from the block, gated against its facts. |
 
 ## The videos
 
-- **The launch video: done.** 60 s, made with HyperFrames from the website's own screens, filled with a made-up customer (Northwind), never real data: [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4). It loops at the table and opens the repo's README.
+- **The launch video: done.** 60 s, made with HyperFrames from the website's own screens, filled with a made-up customer (Northwind), never real data: [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4). It loops at the table and opens the repo's README. Music: "Happy Beats / Business Moves vol. 1" by Sascha Ende, [ende.app](https://ende.app) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 - **The walk-through (S8): Dec 6**, 5–10 minutes, from Cloud Shell:
   1. `bootstrap.sh` on a fresh project, sped up, ending in `curl /health`.
   2. The website's three doors, as in the demo.
@@ -77,18 +77,18 @@ The real block has **no `blocked_by` rows**, so it can't show a team waiting on 
 Everything the earlier version of this file asked of each owner is merged:
 
 - **The website on Cloud Run:** the image, start and `--host 0.0.0.0` (#196), Terraform (#201), live on block `c5118b01` (#203), deployed by `views.yml` with a smoke test and rollback (#198), its own uptime check and alert (#206). The cold start is fixed by reading the block's texts at start (#212). The welcome screen and the logo rules are in (#214, #215, #216).
-- **Score it from the browser:** CORS is set by `deploy.yml` from the views URLs (#201), and Check a push has three Spark examples.
+- **Check a push from the browser:** CORS is set by `deploy.yml` from the views URLs (#201), and Check a push has three Spark examples.
 - **The no-names test** renders every page and `/api/*` answer on the real block (#196).
 - **The live session** (Nov 28, #193): `wrong-risk` stopped at the smoke test with 0% traffic, `slow` failed the canary and rolled back in 5 s, a normal run went through the canary to 100%. Three of the four Slack messages are report figures (#199).
-- **The system panel** (`/api/system`, #200) and the product dashboard in Terraform (#211).
+- **The system panel** (`/api/system`, #200) and the product dashboard in Terraform (#211; one dashboard since #219).
+- **Checked Dec 3:** `views.yml` on main is green after #216, and the product dashboard and the website's uptime check are applied. The report's Dec 3 dashboard shows the website and scoring up from every region (REPORT §5.4).
 
 ## What's left, by day
 
 | When | What | Who |
 |---|---|---|
-| Dec 3 | Confirm `views.yml` on main went green after #216, and read the website's cold start in Cloud Run's logs | Utkarsh |
-| Dec 3 | `terraform apply` for the product dashboard (#211), and the website's uptime check (#206) if it isn't applied yet | Rochan |
-| Dec 3 | **Overdue (was Dec 2):** a teammate who didn't build it runs `bootstrap.sh` on a fresh project, and writes down every step that wasn't the login or the project id | anyone but Aniket |
+| Dec 3–5 | Read the website's cold start in Cloud Run's logs | Utkarsh |
+| Dec 3–5 | The fresh-project run happened on Dec 3 (a teammate who didn't build it; the Airflow VM fix in DEPLOY.md's Troubleshooting). Still to do: write down every step that wasn't the login or the project id | whoever ran it |
 | Dec 3–5 | The report's last TODOs: one by-hand refresh run with retrain on, for the "retrain triggered" Slack message (Utkarsh); a screenshot of the dashboard's top row and of one fired alert (Rochan, Vishwa); the phase's real spend from the billing page (Rochan); the fresh-project result (whoever runs it) | as named |
 | Dec 6 | The walk-through video (above), together: each person records the part they built | everyone |
 | Dec 7 | Submit. The rehearsal on the live URL, everyone on their part of the demo | everyone |

@@ -15,7 +15,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Secret Manager: the names only, stored in us-east1 | `secrets`: `MERIDIAN_SLACK_WEBHOOK`, `MERIDIAN_GITHUB_DISPATCH` | S7, D3 |
 | Budget: $25 for Nov 17 – Dec 7, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
 | Uptime checks on the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and 6 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
-| A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 4 log-based metrics from the D5 lines ([Dashboard](#dashboard-slos-and-cost-s6)) | `slo`, `cost` | S6 |
+| A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 6 log-based metrics from the D5 lines ([Dashboard](#the-dashboard)) | `slo`, `cost` | S6 |
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
 | Access for the people who deploy and run the refresh job by hand: that job, not the project ([Add or remove a person](#add-or-remove-a-person)) | `refresh_developers` in `terraform.tfvars`, so no email is in git | S4 |
 
@@ -195,7 +195,7 @@ That removes everything except `meridian-models`. That repository is released fr
 
 The guard stops accidents, not intent: deleting `guard.tf`, or `terraform state rm` or `taint` on the guard, gets past it. It also protects only runs from a checkout that has `guard.tf`.
 
-A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`, still to come) must start Terraform on that project's own state bucket with `terraform init -reconfigure`, never `-migrate-state`, which would copy the team's state.
+A fresh project tears down with no extra step. Its run (S8's `bootstrap.sh`) must start Terraform on that project's own state bucket with `terraform init -reconfigure`, never `-migrate-state`, which would copy the team's state.
 
 ## Alerts (S6)
 
@@ -354,7 +354,7 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 - **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
 - **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: about $12 a month, about $6 by Dec 8. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
 - **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
-- **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
+- **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#the-dashboard)).
 - **The budget** covers Nov 17 – Dec 7, not a calendar month.
   - When: at $12.50, $22.50 and $25 of use.
   - Who: the billing account's administrators and users, plus the team's emails from `terraform.tfvars`.

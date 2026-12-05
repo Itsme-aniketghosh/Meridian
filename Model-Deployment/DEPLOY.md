@@ -188,4 +188,4 @@ What the repo doesn't do on a fresh project, as of this script:
 5. **The Airflow VM has no off switch.** Terraform always makes it (~$12 a month), and it needs two passwords by hand before Airflow starts.
 6. **The budget's dates are fixed** to Nov 17 – Dec 7, 2026 (`[budget]`), and there's no switch to leave it out. A run after Dec 7 asks for a budget over a past period; that hasn't been tried.
 7. **Slack for the alerts is console-only**, and the job reads the webhook only once its image is deployed with `--update-secrets`.
-8. **Not yet run on a real fresh project.** bootstrap.sh is checked by `bash -n`, shellcheck, and a `--dry-run` with stubbed tools ([tests/test_bootstrap.py](tests/test_bootstrap.py)); the pass bar's run (PLAN §6) is still to do.
+8. **Run once on a real fresh project** (Dec 3, by a teammate who didn't build it). The first apply stopped at the Airflow VM and a second went through ([Troubleshooting](#troubleshooting)), so bootstrap.sh now applies twice by itself. It's also checked by `bash -n`, shellcheck, and a `--dry-run` with stubbed tools ([tests/test_bootstrap.py](tests/test_bootstrap.py)).
