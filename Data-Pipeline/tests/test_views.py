@@ -462,6 +462,8 @@ class Plan(unittest.TestCase):
 
     def test_a_bad_entry_is_skipped_not_a_failed_start(self):
         self.assertEqual(self.plan('[[api]]\nname = "x"\n\n[[api]]\nmodule = "m"\nname = "n"\ndue = "soon"\n'), [])
+        self.assertEqual(self.plan('[[api]]\nmodule = "m"\nname = "n"\ndue = "2027-02-30"\n'), [])
+        self.assertEqual(self.plan('[[api]]\nmodule = "m\nname = "n"\n'), [])   # a broken file: no plan, still starts
         self.assertEqual(V.load_plan(Path("/no/such/retirements.toml")), [])
 
     def test_the_committed_plan_reads(self):
@@ -1123,7 +1125,7 @@ class SecurityHeaders(unittest.TestCase):
                 continue
             where = "style-src" if 'rel="stylesheet"' in tag else "script-src"
             self.assertIn(m.group(1), csp[where].split(), tag)
-        # Score it calls the risk service, a Cloud Run URL (views.yml builds the site with it)
+        # Check it calls the risk service, a Cloud Run URL (views.yml builds the site with it)
         self.assertIn("https://*.run.app", csp["connect-src"].split())
         # the site's code reaches no other host by fetch: only its own /api and the risk service
         for js in (site / "src").glob("*.js"):
