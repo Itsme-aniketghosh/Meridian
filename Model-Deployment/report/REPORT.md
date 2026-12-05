@@ -88,7 +88,7 @@ Terms: p95 = 95% of calls were faster; cold start = a new instance's time to fir
 | Thresholds validated | The rules as first written false-alarmed on 7 of 12, 11 of 12 and 2 of 4 validation windows; the signed rules fire on 0 of 12 validation months and 0 of 2 validation half-years | [`monitor/RESULTS.md`](../monitor/RESULTS.md) §4–7, #146, #176 |
 | Retraining loop | On Cloud Run: drift → refit → gate in **7 m 57 s**; a refit that is not better is refused and the champion is kept (gate exit 3); `deploy.yml` starts **3 s** after `model.yml`; no refit has beaten the champion yet, so a better model has never been deployed (Appendix G) | [`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §15, #179 |
 | Notifications | Posted to Slack for real: deploy stopped, canary failed and rolled back, new model deployed, drift found; a real "retraining triggered" post is still open (Appendix G) | §5.5, [`figures/`](figures/) |
-| Replication | `bootstrap.sh` on a fresh project, run on Dec 3 by a teammate who did not build it (§3.4); its `/health` and `/score` record is still to be attached (Appendix G) | #229 |
+| Replication | `bootstrap.sh` on a fresh project, run on Dec 3 by a teammate who did not build it: `/score` gave the champion's risk in about 28 min, then the project was torn down (§3.4.4) | #229 |
 | Cost | Integration tests about **$0.13**; monitoring $0; budget of $25 with alerts at 50/90/100%; actual phase spend pending | Appendix D |
 
 ### Architecture
@@ -221,7 +221,7 @@ Design choices that keep serving correct:
 |---|---|---|
 | Champion from the registry pointer, md5 checked | every run | the md5 is not the record's |
 | Build the image | every run | the build check finds the wrong champion |
-| Smoke test on the runner | every run | `/health` does not name the champion, or `/score` for the smoke commit differs from the **model pipeline's own score** by more than 1e-9 |
+| Smoke test on the runner | every run (except a planted `wrong-risk` on `main`, below) | `/health` does not name the champion, or `/score` for the smoke commit differs from the **model pipeline's own score** by more than 1e-9 |
 | Push; deploy a revision with **0% traffic**, tag `c-<sha>` | `main` | |
 | Smoke test the revision through its tag URL | `main` | same checks; traffic never moves |
 | **Canary: 10% for 180 s**, about 360 calls | `main` | error rate > 1%, p95 > 2 s, the split never reaching the new model, or a reply from an unknown model (#181) |
@@ -233,6 +233,7 @@ Design choices that keep serving correct:
 **Proven with planted broken images** (#158, #183):
 
 - The manual `plant` input breaks `serve/scorer.py` in the run's checkout only; planted images get own tags, so the champion's image and `c-` tag never move.
+- For `wrong-risk` on `main`, the runner's own smoke test is skipped, so the broken image reaches Cloud Run and the check that runs only on `main` (the revision's smoke test) is the one shown stopping it.
 
 | Run (Nov 28, `main`) | Planted fault | Outcome |
 |---|---|---|
@@ -363,7 +364,9 @@ curl -s -X POST "$URL/score" -H 'Content-Type: application/json' \
 |---|---|
 | Script static checks | `bash -n`, shellcheck, and a `--dry-run` with stubbed tools in [`tests/test_bootstrap.py`](../tests/test_bootstrap.py) |
 | Fresh project, by a teammate who did not build it (Dec 3) | The first `terraform apply` stopped after 24 min at the Airflow VM: the VM was created at 06:01 UTC and its own instance schedule (`window_stop` 06:00 UTC) stopped it 24 s later. A second apply went through in 4 min. Fix merged the same day: `bootstrap.sh` applies once more by itself, and DEPLOY.md's troubleshooting lists the cause (#229) |
-| `/health` and `/score` on the fresh project | **To be attached:** the fresh project's `curl /health` output and the manual steps noted by the tester. The repository records the apply, not the final smoke test |
+| `/health` and `/score` on the fresh project | **Passed.** Step 15, the revision's tag URL: `/health` 0.066 s, `/score` 0.189 s, risk 0.4946872061692944. Step 17, the service URL: `/health` 0.061 s, `/score` 0.097 s, risk 0.4946872061692943 against the champion's 0.4946872061692944 (within 1e-9). Model `85b4684ae336`, md5 `2a0c9cc6…`. About 28.5 min in all (24 m 12 s for the first try, 4 m 12 s for the re-run) |
+| Manual steps noted by the tester | Beyond the login and the project id: creating the project and linking billing in the console, and installing Terraform in Cloud Shell. Both are prerequisites in §3.4.1; the script checks each and stops with a pointer, having created nothing. The re-run after the Airflow VM stop is now automatic (#229). A fresh project has no `history.pkl`, so it scores known commits only, as the script says |
+| Teardown | `bootstrap.sh --destroy` on 101 resources: the first try stopped after 53 on a Cloud Shell network error (IPv6 "cannot assign requested address" to Google's APIs), not a Meridian fault; a second run destroyed the other 48. The project was then deleted (`gcloud projects delete`). It ran on a separate trial account, not the team's project, for a few cents |
 
 ---
 
@@ -686,7 +689,7 @@ Each criterion, the evidence, and where the report shows it.
 | # | Criterion | Evidence (where shown) | Assessment |
 |---|---|---|---|
 | 1 | **Correctness and completeness:** fully automated, no manual intervention | Terraform builds the project (§3.2). `bootstrap.sh` deploys from zero with only a login and a project id (§3.4). `deploy.yml` deploys every new champion with smoke test, canary and rollback (§3.2). The nightly job refreshes and monitors; its retrain step is built and tested (T1, T2, Appendix B), but its switch is off in git (§5.4). `/score` matches the model pipeline to 1.1e-16 (#148). Planted faults never received traffic (§3.2, Figures 2–3) | **Met.** Two deliberate hand-offs remain: `deploy.yml` is held disabled during the freeze (§3.3), and a team member starts `model.yml` after the job's gate verdict (§5.4) |
-| 2 | **Documentation and replication steps:** setup, deployment, validation | §3.4 and [`DEPLOY.md`](../DEPLOY.md): prerequisites, permissions, one command, what it does, verification, next steps, costs, teardown, troubleshooting from real failures. Also [`infra/terraform/README.md`](../../infra/terraform/README.md) | **Met.** A teammate's fresh-project run on Dec 3 found one failure, now fixed in the script (#229); the final `/health` record is to be attached (§3.4.4) |
+| 2 | **Documentation and replication steps:** setup, deployment, validation | §3.4 and [`DEPLOY.md`](../DEPLOY.md): prerequisites, permissions, one command, what it does, verification, next steps, costs, teardown, troubleshooting from real failures. Also [`infra/terraform/README.md`](../../infra/terraform/README.md) | **Met.** A teammate's fresh-project run on Dec 3 reached a working `/score` with the champion's exact risk; its one failure is now handled by the script (#229) (§3.4.4) |
 | 3 | **Model optimization (edge)** | Not applicable: cloud deployment (§4) | n/a |
 | 4 | **Automated CI/CD integration:** deploy when new model versions are pushed | `model.yml` on push to `main` → registry → `deploy.yml` via `workflow_run` (one workflow starts when another finishes), started 3 s later (T5, Appendix B). Keyless sign-in through Workload Identity: GCP trusts this repository's `main` branch, with no stored key (§3.3) | **Met** |
 | 5 | **Logs and monitoring:** deployment tracked, issues found quickly | Structured logs with no personal data; uptime checks from 3 regions; 6 alert policies; 2 SLOs (service-level objectives: 99% of requests not 5xx, 95% within 2 s); product dashboard; deploy run summaries; Slack for deploy outcomes and alerts (§5.1, §5.5, §6.5, Figures 1–5) | **Met** |
@@ -703,7 +706,7 @@ Each criterion, the evidence, and where the report shows it.
 
 | What | Bar | Result | Status | Shown in |
 |---|---|---|---|---|
-| From zero | `bootstrap.sh` on a fresh project gives a working `/score`, with no manual step but the login and project id | Run Dec 3 by a teammate; the first apply stopped at the Airflow VM, and the script now re-applies by itself (#229) | **Met for the infrastructure;** the `/score` record is to be attached | §3.4.4; Appendix F |
+| From zero | `bootstrap.sh` on a fresh project gives a working `/score`, with no manual step but the login and project id | Run Dec 3 by a teammate: `/score` gave the champion's risk (to 1e-9) in about 28.5 min; the first apply stopped at the Airflow VM, and the script now re-applies by itself (#229) | **Met**, given §3.4.1's prerequisites (a project with billing; Terraform installed) | §3.4.4; Appendix F |
 | Endpoint correct | `/score` = `p9.py` for 20 validation commits, to 1e-9 | max difference 0.0; by SHA 1.1e-16 (#148); every deploy re-checks to 1e-9 | **Met** | #148; `smoke.py` on every deploy |
 | No names | none in any response or log over 1,000 scored commits | 0 hits (#159); website live check Dec 1: 50 API pages and 80 exports, 0 names | **Met** | [`reports/serve_no_names.json`](../reports/serve_no_names.json) |
 | Latency | p95 ≤ 2 s warm, cold start ≤ 15 s | p95 0.333 s; cold 10.0 s and 14.4 s | **Met** (0.6 s margin on cold start) | Appendix C; [`reports/serve_latency.json`](../reports/serve_latency.json) |
@@ -825,7 +828,6 @@ Each row: what broke, how it showed, the fix and what now stops it, and the reco
 | Item | Section |
 |---|---|
 | Walk-through video and its link | §7 |
-| Fresh-project `/health` and `/score` record from the Dec 3 run | §3.4.4 |
 | One real "retraining triggered" Slack post (a manual run with the switch on) | §5.5 |
 | The phase's actual spend from the billing page, and whether any budget alert fired | Appendix D |
 
