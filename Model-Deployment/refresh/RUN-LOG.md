@@ -378,7 +378,7 @@ Main untouched: the switch stayed off in git. Branch `integration-nov26` (never 
 
 **S10, measured in the cloud at last:** T1 is the first warm run with new commits on Cloud Run: **7 m 57 s** end to end (cache restore 17 s, update 178 s, refit 101 s, cache save 44 s), against PLAN §15's 10-minute target. T2: 8 m 39 s.
 
-**Cost:** ~1,960 s of job time at 2 vCPU and 8 GiB, at `deploy.toml [cost]` list prices: about **$0.13** for all runs, before the free tier. **Memory:** not measured (my account reads logs, not Cloud Monitoring); no out-of-memory error in any run.
+**Cost:** ~1,960 s of job time at 2 vCPU and 8 GiB, at `deploy.toml [cost]` list prices: about **$0.13** for all runs, before the free tier (Dec 5: those are the services' prices; at the jobs' price it is about $0.10, §19). **Memory:** not measured (my account reads logs, not Cloud Monitoring); no out-of-memory error in any run.
 
 **Reviewed (Rachna, Nov 27):** T1–T5 green and testing the right things. Decided: promotion goes through `model.yml` on main, and the job stops at the gate, which also settles D3 (no dispatch from the job). Still unproven: a promotion that moves traffic, and real Slack delivery from the job (tomorrow's canary and webhook). Findings 1 and 2 are fixed in the next PR (§16).
 
@@ -391,7 +391,7 @@ Main untouched: the switch stayed off in git. Branch `integration-nov26` (never 
 - On Cloud Run, a failed attempt that will be retried logs "failed, will retry" (WARNING) and doesn't alert; only the last attempt alerts. Outside Cloud Run every failure alerts.
 - 201 tests. Merged Nov 27.
 
-**Webhook and schedule (Rochan, Nov 27):** `MERIDIAN_SLACK_WEBHOOK` attached to `meridian-refresh`; the daily schedule unpaused (03:00 UTC), applied with the Airflow VM (#191).
+**Webhook and schedule (Rochan, Nov 27–28):** the daily schedule unpaused (03:00 UTC), applied with the Airflow VM (#191) on Nov 27; `MERIDIAN_SLACK_WEBHOOK` attached to `meridian-refresh` on Nov 28 at 07:07 UTC, after the first nightly (audit log).
 
 **The first nightly, on image `b24a698`** (before #180): execution `meridian-refresh-cfk8j`, 03:00:03–03:06:05 UTC Nov 28, **6 min 2 s**. **PASS.**
 
@@ -468,3 +468,17 @@ After #201 (`views.tf`, Score it's risk URL, CORS) and #202 (Rochan: the Airflow
 | 7 | Cold start: views API stopped, welcome screen opened | was "Couldn't load the teams" until a refresh. Now "Starting up, one moment…", retried every 5 s; the API back, 43 teams appeared with no refresh | PASS |
 
 **Open, not code:** a cold start on Cloud Run takes ~100–120 s (block copy ~9 s, then the texts); the first visitor after ~15 idle minutes waits. `[warm] instances = 1` from the evening of Dec 7.
+
+## 19. #240 applied: the budget runs to Dec 31, and the image repo keeps 10 (Dec 5)
+
+**Apply** (Rochan, `terraform apply` from main `cdd83e5`): the plan showed 0 to add, 2 to change in place, 0 to destroy, as #240 said: `meridian-images` keeps the newest 10 versions of each image (was 3), and the budget's end date moves from Dec 7 to Dec 31.
+
+**Main vs live:** a full plan from main `cdd83e5` after the apply: **No changes. Your infrastructure matches the configuration.**
+
+**A refresh run's cost, corrected.** Cloud Run bills a job at the jobs' list price: in us-east1, $0.000018 per vCPU-second and $0.000002 per GiB-second (Google's Cloud Billing Catalog, read Dec 5). §15 used `deploy.toml [cost]`, which holds the services' request-based prices ($0.000024 and $0.0000025) for the dashboard's cost per 1,000 scores. At 2 vCPU and 8 GiB the job costs $0.000052 a second, at list price, before any free tier:
+
+| What | Time | At the jobs' price |
+|---|---|---|
+| The nightly runs, Nov 28 – Dec 5 | 355–640 s (6–11 min) | 1.8–3.3 cents each, about 2 cents |
+| §15's integration tests | about 1,960 s | about $0.10 (§15 said $0.13) |
+| A cold first run (§12) | about 66 min | about 20 cents |

@@ -128,7 +128,7 @@ REDEPLOY=1 Model-Deployment/bootstrap.sh $P   # bakes the new history.pkl into t
 
 The first run is cold: about 66 minutes (cloning Spark and pulling ~62,000 Jira tickets, then SZZ on every fix commit; [refresh/RUN-LOG.md](refresh/RUN-LOG.md) §12). Later runs take about 5 minutes. Use `--update-env-vars`/`--update-secrets`, never `--set-env-vars`, which drops `MERIDIAN_DEPLOY_PROJECT`.
 
-**The daily schedule** stays paused. To turn it on, set `[schedule] paused = false` in `deploy.toml` and run bootstrap.sh again.
+**The daily schedule** is on (`[schedule] paused = false`): Cloud Scheduler starts the job every night at 03:00 UTC, and a warm run with the real image costs about 2 cents. To keep it off, set `paused = true` in `deploy.toml` and run bootstrap.sh again.
 
 **Slack for the alerts.** Google connects Slack to Cloud Monitoring only in the console: Monitoring → Alerting → Edit notification channels → Slack → Add new, then give it a display name. Then `SLACK_CHANNEL="<that display name>" Model-Deployment/bootstrap.sh <your-project-id>`, and every alert pages it. Keep setting it on later runs: without it, the apply takes Slack off the alerts.
 
@@ -137,10 +137,10 @@ The first run is cold: about 66 minutes (cloning Spark and pulling ~62,000 Jira 
 ## Costs
 
 From [infra/terraform/README.md](../infra/terraform/README.md#cost):
-- **Idle costs about $0** for the endpoint: it's billed only while a request runs, scales to zero, and the uptime check's calls are within the free tier. The schedule is paused, the buckets start empty, a secret with no value isn't billed.
+- **Idle costs about $0** for the endpoint: it's billed only while a request runs, scales to zero, and the uptime check's calls are within the free tier. The buckets start empty, and a secret with no value isn't billed.
 - **Alerts, the uptime check, the dashboard, the SLOs and the log-based metrics: $0.**
 - **The Airflow VM is the one thing billed while idle**: about $12 a month (~$0.40 a day: compute for ~4 hours a day, its disks, snapshots and Cloud NAT). Tear down when you're done.
-- **The refresh job**: about 1 cent a run (deploy.toml `[jobs.refresh]`).
+- **The refresh job**, every night: about 2 cents a warm run at Cloud Run jobs' list price (2 vCPU and 8 GiB; the team's nightly runs took 6–11 minutes), and about 20 cents for the cold first run (~66 minutes).
 - **A budget** of $25 alerts at 50, 90 and 100%, counted before credits.
 
 ## Tear it down
