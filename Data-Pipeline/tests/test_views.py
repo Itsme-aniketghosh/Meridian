@@ -1125,7 +1125,7 @@ class SecurityHeaders(unittest.TestCase):
                 continue
             where = "style-src" if 'rel="stylesheet"' in tag else "script-src"
             self.assertIn(m.group(1), csp[where].split(), tag)
-        # Score it calls the risk service, a Cloud Run URL (views.yml builds the site with it)
+        # Check it calls the risk service, a Cloud Run URL (views.yml builds the site with it)
         self.assertIn("https://*.run.app", csp["connect-src"].split())
         # the site's code reaches no other host by fetch: only its own /api and the risk service
         for js in (site / "src").glob("*.js"):

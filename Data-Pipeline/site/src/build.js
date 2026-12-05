@@ -24,7 +24,7 @@ export function BuildPush({ run, busy }) {
           ${SIZES.map(([w], k) => html`<option key=${w} value=${k}>${w}</option>`)}</select>` : null}</span>`)}</div>
     <label class="repo-pick"><span class="sub">What does it do? (optional)</span>
       <input class="field" style=${{ width: "100%" }} maxLength=${200} value=${subject} disabled=${busy} onChange=${(e) => setSubject(e.target.value)} placeholder="Fix a null check in the parser" /></label>
-    <div><button class="btn" onClick=${score} disabled=${busy || !files.length}>${busy ? "Scoring…" : "Score it"}</button></div><//>`;
+    <div><button class="btn" onClick=${score} disabled=${busy || !files.length}>${busy ? "Checking…" : "Check it"}</button></div><//>`;
 }
 
 /* "Paste your change": a diff (git diff, or a PR's .diff) or `git diff --numstat` output, read into the same
