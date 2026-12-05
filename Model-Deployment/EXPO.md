@@ -2,14 +2,14 @@
 
 The expo (8:30–1:30, Google Cambridge) asks for working systems, not slides (PLAN §16). Visitors use the Meridian website, which is served by `meridian-views` on Cloud Run and reads one block. A visitor has a few minutes. They should leave knowing two things: what Meridian does for a team retiring an API, and that it runs and watches itself.
 
-Status, Dec 2 (code freeze): the website is live on Cloud Run, and every code step for the expo is merged. What's left is on the day's checklist below: warm instances, the fresh-project run, the walk-through video, rehearsals and the report's last figures.
+Status, Dec 2 (code freeze): the website is live on Cloud Run, and every code step for the expo is merged. What's left is in the by-day list below: warm instances, the fresh-project run, the walk-through video, rehearsals and the report's last figures.
 
 ## What's on the table
 
 | Screen | What it is | Where it comes from |
 |---|---|---|
 | **The website** | The welcome (pick a role and a team), then My work, Overview, Retirements, the migration, My team, Check a push, ticket tools | `Data-Pipeline/site` (Vite + React), served by `meridian-views` on Cloud Run (`views.yml`), data from `/api/*` on the real block `c5118b019d642a9b` |
-| **The launch video** | 60 s, on loop between visitors: one API being retired at a made-up company, Northwind, the real website following each role through it, the logo | [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4) |
+| **The launch video** | 60 s, on loop between visitors: one API being retired at Northwind, a made-up company; the real website following each role through it; the logo | [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4) |
 | **The system, live** | Cloud Monitoring's product dashboard (the website, scoring, data, Airflow, all alerts), SLO budgets and cost per 1,000 scores, the last deploy's run summary (canary, rollback), Slack | S6 `dashboard.tf` (#171, #211), `deploy.yml`, S7 |
 | **The laptop** | The repo, a terminal for `curl /health` and the export file | — |
 
