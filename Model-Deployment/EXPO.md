@@ -10,7 +10,7 @@ Status, Dec 4: the code froze on Dec 3 (tag `freeze-dec3`), and the live website
 |---|---|---|
 | **The website** | The welcome (pick a role and a team), then My work, Overview, Retirements, the migration, My team, Check a push, ticket tools | `Data-Pipeline/site` (Vite + React), served by `meridian-views` on Cloud Run (`views.yml`), data from `/api/*` on the real block `c5118b019d642a9b` |
 | **The launch video** | 60 s, on loop between visitors: one API being retired at Northwind, a made-up company; the real website following each role through it; the logo | [`docs/media/meridian-launch-northwind.mp4`](../docs/media/meridian-launch-northwind.mp4) |
-| **The system, live** | Cloud Monitoring's product dashboard (the website, scoring, data, Airflow, all alerts), SLO budgets and cost per 1,000 scores, the last deploy's run summary (canary, rollback), Slack | S6 `dashboard.tf` (#171, #211), `deploy.yml`, S7 |
+| **The system, live** | Cloud Monitoring's product dashboard (the website, scoring, data, Airflow, all alerts), SLO budgets and cost per 1,000 scores, the last deploy's run summary (canary, rollback), Slack | S6 `product.tf` and `dashboard.tf` (#171, #211, #219), `deploy.yml`, S7 |
 | **The laptop** | The repo, a terminal for `curl /health` and the export file | — |
 
 The website's top line on every page says which block it reads, the snapshot date and coverage. Rows that come from the fixture `acme/shop` carry a **Sample data** banner. Say so when a visitor is looking at one.
