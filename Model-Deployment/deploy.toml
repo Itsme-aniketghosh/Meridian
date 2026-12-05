@@ -16,7 +16,8 @@ models = "meridian-models"   # generic, from phase 2: model versions and champio
 model_package = "defect-risk"
 pointer_package = "champion"
 images = "meridian-images"   # Docker: the serving and job images
-keep_images = 3              # cleanup keeps the newest 3 versions of each image and deletes older ones after a day
+keep_images = 10             # cleanup keeps the newest 10 versions of each image and deletes older ones after a day: planted
+                             # images count too, so 3 could leave a rollback target deleted (10 is cents of storage)
 
 [images]   # image names in registry.images: <region>-docker.pkg.dev/<project>/meridian-images/<name>
 risk = "risk"
@@ -147,7 +148,7 @@ amount_usd = 25
 alert_at = [0.5, 0.9, 1.0]
 phase_target_usd = 10   # was 5; raised Nov 28 for the Airflow VM (~$5, signed off Nov 25) and the expo's warm instances
 start = "2026-11-17"   # the phase, not the calendar month (a monthly budget would reset on Dec 1)
-end = "2026-12-07"
+end = "2026-12-31"   # past the expo (Dec 8), so the warm instances and anything left on after it stay under an alert
 
 [drift]   # PLAN §5, as signed off (monitor/RESULTS.md §7): retrain on PSI ≥ psi for any top feature, the last
 # window_days days against the reference. Checked on val 2023 only: 0 of 12 months fire (the rules first written

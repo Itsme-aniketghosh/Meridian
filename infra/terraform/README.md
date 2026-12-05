@@ -13,7 +13,7 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Service accounts | `service_accounts`: `meridian-ci` (phase 2's), `-deploy`, `-risk`, `-refresh`, `-scheduler` | below |
 | Workload Identity: GitHub Actions on this repository's main branch only | `workload_identity`: pool `github`, provider `meridian` (phase 2's, adopted) | `model.yml`, `deploy.yml` |
 | Secret Manager: the names only, stored in us-east1 | `secrets`: `MERIDIAN_SLACK_WEBHOOK`, `MERIDIAN_GITHUB_DISPATCH` | S7, D3 |
-| Budget: $25 for Nov 17 – Dec 7, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
+| Budget: $25 for Nov 17 – Dec 31, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
 | Uptime checks on the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and 6 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
 | A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 4 log-based metrics from the D5 lines ([Dashboard](#dashboard-slos-and-cost-s6)) | `slo`, `cost` | S6 |
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
@@ -355,7 +355,7 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 - **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: **about $12 a month, about $6 by Dec 8**. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
 - **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
 - **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#dashboard-slos-and-cost-s6)).
-- **The budget** covers Nov 17 – Dec 7, not a calendar month.
+- **The budget** covers Nov 17 – Dec 31, not a calendar month.
   - **When:** at $12.50, $22.50 and $25 of use.
   - **Who:** the billing account's administrators and users, plus the team's emails from `terraform.tfvars`.
   - **Before credits:** with credits counted, the bill stays at $0 and no alert would ever fire.
