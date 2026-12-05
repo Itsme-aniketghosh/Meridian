@@ -29,7 +29,8 @@ class Parse(unittest.TestCase):
 
     def test_every_field_is_checked(self):
         for bad in ({"name": "bad name"}, {"name": 'x" }]\n[evil]'}, {"module": "django..urls"},
-                    {"repo": "not a repo"}, {"replacement": "a b"}, {"due": "soon"}):
+                    {"repo": "not a repo"}, {"replacement": "a b"}, {"due": "soon"},
+                    {"due": "2027-02-30"}, {"due": "2027-13-01"}):
             with self.subTest(bad=bad), self.assertRaises(R.Refused):
                 R.parse(body(**bad))
 
@@ -69,7 +70,8 @@ class Add(unittest.TestCase):
 
     def test_refused(self):
         for req, why in (({"name": "url"}, "already tracked"), ({"repo": "apache/spark"}, "isn't set up"),
-                         ({"repo": "someone/else"}, "doesn't collect")):
+                         ({"repo": "someone/else"}, "doesn't collect"),
+                         ({"name": "url", "module": "django.conf.url"}, "already tracks url from django.conf.urls")):
             with self.subTest(req=req), self.assertRaisesRegex(R.Refused, why):
                 self.added(**req)
 
@@ -120,6 +122,21 @@ class Main(unittest.TestCase):
         self.assertTrue(new.startswith("# head\n"))
         self.assertEqual([(e["repo"], e["due"]) for e in tomllib.loads(new)["api"]],
                          [("c/d", "2027-02-01"), ("a/b", "2027-05-01")])
+
+    def test_setting_one_field_keeps_the_other(self):
+        req = {"repo": "a/b", "module": "m", "name": "n"}
+        old = R.plan("", {**req, "replacement": "m.x", "due": ""})
+        new = R.plan(old, {**req, "replacement": "", "due": "2027-05-01"})
+        self.assertEqual(tomllib.loads(new)["api"], [{**req, "replacement": "m.x", "due": "2027-05-01"}])
+        new = R.plan(new, {**req, "replacement": "m.y", "due": ""})
+        self.assertEqual(tomllib.loads(new)["api"], [{**req, "replacement": "m.y", "due": "2027-05-01"}])
+
+    def test_an_unexpected_failure_is_said_on_the_issue(self):
+        with mock.patch.object(R, "add", side_effect=KeyError("x")):
+            got, text, pr = self.run_on(body())
+        self.assertIn("Ask the platform team", got["refused"])
+        self.assertEqual(text, CONFIG.read_text(encoding="utf-8"))
+        self.assertIsNone(pr)
 
     def test_a_refusal_changes_nothing(self):
         got, text, pr = self.run_on(body(name="url"))

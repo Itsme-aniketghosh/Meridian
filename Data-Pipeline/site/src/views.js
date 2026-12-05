@@ -183,7 +183,8 @@ const MONTH = (iso) => (iso ? new Date(iso).toLocaleDateString("en-GB", { month:
    from today, not the snapshot: a removal date is a real date in the team's calendar */
 const planOf = (sc, repo, symbol) => { const r = sc && recs(sec(sc, "Retiring APIs")).find((x) => x.repo === repo && x.symbol === symbol);
   return { replacement: (r && r.replacement) || "", due: (r && r["removal date"]) || "" }; };
-const daysTo = (due) => Math.round((Date.parse(due + "T00:00:00Z") - Date.now()) / 864e5);
+const daysTo = (due) => { const t = new Date();   // calendar days: today's local date against the due date, both at UTC midnight
+  return Math.round((Date.parse(due) - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); };
 const dueWords = (due) => { const d = daysTo(due);
   return d < 0 ? `${nn(-d, "day")} past its removal date` : d === 0 ? "Removal is today" : `Remove by ${fmt(due)} · ${nn(d, "day")} left`; };
 const DueTag = ({ due }) => (due ? html`<span class=${"due" + (daysTo(due) < 0 ? " late" : daysTo(due) <= 30 ? " soon" : "")}>${dueWords(due)}</span>` : null);
@@ -245,11 +246,11 @@ export function Migration({ go, params }) {
   if (!path || loading) return html`<${Loading} />`;
   if (error) return html`<${Failed} error=${error} />`;
   const done = recs(sec(v, "Done"))[0] || {}, eta = recs(sec(v, "ETA"))[0] || {};
-  const weeks = due ? (Date.parse(due) - Date.now()) / 6048e5 : null;   // weeks from today to the date picked
+  const weeks = due ? (daysTo(due) + 1) / 7 : null;   // weeks from today to the date picked, both days counted
   const need = (left) => (weeks > 0 ? `needs ${n(Math.ceil(left / weeks))} a week` : "");
   const verdict = !due ? null : !eta.left ? ["done", "Done already", ""] : weeks <= 0 ? ["held", "That date has passed", ""]
     : eta["estimated done"] ? (Date.parse(eta["estimated done"]) <= Date.parse(due) ? ["ok", "On time", `estimated done ${fmt(eta["estimated done"])}`]
-      : ["held", `Late by ${n(Math.ceil((Date.parse(eta["estimated done"]) - Date.parse(due)) / 6048e5))} weeks`, `estimated done ${fmt(eta["estimated done"])}`])
+      : ["held", `Late by ${nn(Math.ceil((Date.parse(eta["estimated done"]) - Date.parse(due)) / 6048e5), "week")}`, `estimated done ${fmt(eta["estimated done"])}`])
     : !eta["removed recently"] ? ["held", "Won't make it at this pace", `nothing removed recently; it ${need(eta.left)}`]
     : ["wait", "Can't tell yet", `too few removals to project; it ${need(eta.left)}`];
   const t = teams[Math.min(i, teams.length - 1)], wait = teams.some((x) => x["waiting on"]) ? "" : " no-wait";

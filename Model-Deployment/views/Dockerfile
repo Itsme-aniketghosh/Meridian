@@ -11,8 +11,8 @@ WORKDIR /site
 COPY Data-Pipeline/site/package.json Data-Pipeline/site/package-lock.json ./
 RUN npm ci
 COPY Data-Pipeline/site/ ./
-# The risk service's URL, for the browser's Score it (lib.js RISK): views.yml passes it. Without it the site calls
-# /risk, which only Vite's dev server proxies, so Score it fails on Cloud Run. Declared here, after npm ci, so a
+# The risk service's URL, for the browser's Check it (lib.js RISK): views.yml passes it. Without it the site calls
+# /risk, which only Vite's dev server proxies, so Check it fails on Cloud Run. Declared here, after npm ci, so a
 # changed URL rebuilds only the site
 ARG VITE_RISK_URL=""
 RUN npm run build

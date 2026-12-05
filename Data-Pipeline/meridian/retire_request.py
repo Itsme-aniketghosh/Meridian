@@ -23,6 +23,7 @@ import re
 import sys
 import tempfile
 import tomllib
+from datetime import date
 from pathlib import Path
 
 MARK = re.compile(r"<!--\s*meridian-retire\s+(\{.*?\})\s*-->", re.S)
@@ -60,9 +61,17 @@ def parse(body):
             raise Refused(why)
     if req["replacement"] and not DOTTED.match(req["replacement"]):
         raise Refused("the replacement is a dotted Python path, like django.urls.re_path.")
-    if req["due"] and not DATE.match(req["due"]):
+    if req["due"] and not real_date(req["due"]):
         raise Refused("the removal date is YYYY-MM-DD.")
     return req
+
+
+def real_date(s):
+    """YYYY-MM-DD and a day the calendar has (not 2027-02-30)."""
+    try:
+        return bool(DATE.match(s)) and bool(date.fromisoformat(s))
+    except ValueError:
+        return False
 
 
 def dataset_of(cfg, repo):
@@ -82,6 +91,10 @@ def add(text, req):
     sym = {"name": req["name"], "module": req["module"]}
     if sym in cfg["datasets"][ds]["symbols"]:
         raise Tracked(f"{req['module']}.{req['name']} is already tracked for {req['repo']}.")
+    other = next((s["module"] for s in cfg["datasets"][ds]["symbols"] if s.get("name") == req["name"]), None)
+    if other:   # the website keys an API by its name in a repository: a second module would be a mistyped duplicate
+        raise Refused(f"{req['repo']} already tracks {req['name']} from {other}, not {req['module']}. "
+                      f"Check the module and open it again.")
     entry = f'{{ name = "{req["name"]}", module = "{req["module"]}" }}'
     lines = text.splitlines(keepends=True)
     head = next(i for i, ln in enumerate(lines) if ln.strip() == f"[datasets.{ds}]")
@@ -109,8 +122,9 @@ def add(text, req):
 
 
 def plan(text, req):
-    """retirements.toml's text with this API's entry for this repository set: an earlier one replaced, appended
-    otherwise. Every value was checked by parse(), so none can break out of its quotes."""
+    """retirements.toml's text with this API's entry for this repository set: an earlier one replaced (keeping a
+    replacement or date this request leaves empty), appended otherwise. Every value was checked by parse(), so none
+    can break out of its quotes."""
     key = (req["repo"], req["module"], req["name"])
     same = lambda e: (e.get("repo"), e.get("module"), e.get("name")) == key  # noqa: E731
     before = tomllib.loads(text).get("api", [])
@@ -122,7 +136,8 @@ def plan(text, req):
         if not same((tomllib.loads("".join(blk)).get("api") or [{}])[0]):
             keep += blk
     entry = {"repo": req["repo"], "module": req["module"], "name": req["name"]}
-    entry.update({k: req[k] for k in ("replacement", "due") if req[k]})
+    old = next((e for e in before if same(e)), {})
+    entry.update({k: req[k] or str(old[k]) for k in ("replacement", "due") if req[k] or old.get(k)})   # keep the other
     out = "".join(keep)
     out = out + ("" if not out or out.endswith("\n\n") else "\n" if out.endswith("\n") else "\n\n")
     out += "[[api]]\n" + "".join(f'{k} = "{v}"\n' for k, v in entry.items())
@@ -187,6 +202,9 @@ def main(argv=None):
             raise Refused(f"{req['module']}.{req['name']} already has that replacement and removal date.")
     except Refused as e:
         output(refused=str(e))
+        return 0
+    except Exception as e:   # said on the issue too, not a silent failed run
+        output(refused=f"Meridian failed on it ({type(e).__name__}). Ask the platform team.")
         return 0
     if new is not None:
         a.config.write_text(new, encoding="utf-8")

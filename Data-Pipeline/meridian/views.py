@@ -54,6 +54,7 @@ import sys
 import threading
 import tomllib
 import traceback
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
@@ -97,14 +98,27 @@ def load_plan(path=PLAN):
     path = Path(path)
     if not path.is_file():
         return []
+    try:
+        entries = tomllib.loads(path.read_text(encoding="utf-8")).get("api", [])
+    except tomllib.TOMLDecodeError as e:
+        log(f"{path.name}: not read, no plan shown: {e}")
+        return []
     out = []
-    for e in tomllib.loads(path.read_text(encoding="utf-8")).get("api", []):
+    for e in entries:
         if not isinstance(e, dict) or not e.get("name") or not e.get("module") or (
-                e.get("due") and not DATE.match(str(e["due"]))):
+                e.get("due") and not _real_date(str(e["due"]))):
             log(f"{path.name}: skipped an entry without name and module, or with a date not YYYY-MM-DD: {e!r}")
             continue
         out.append({k: str(e[k]) for k in ("repo", "module", "name", "replacement", "due") if e.get(k)})
     return out
+
+
+def _real_date(s):
+    """YYYY-MM-DD and a day the calendar has (not 2027-02-30)."""
+    try:
+        return bool(DATE.match(s)) and bool(date.fromisoformat(s))
+    except ValueError:
+        return False
 
 
 def plan_for(cfg, plan, repo, symbol):
@@ -836,7 +850,7 @@ def static(site, path):
 
 
 # Security headers on every answer, errors included. The CSP allows what the site loads and nothing else: its own
-# files (its fonts too, site/public/fonts), data: images (landing.css), the risk service for Score it (lib.js RISK, a
+# files (its fonts too, site/public/fonts), data: images (landing.css), the risk service for Check it (lib.js RISK, a
 # *.run.app URL) and index.html's inline theme script by its hash, taken from the served file at start, so an edit
 # to that script can't break the page. Inline styles stay allowed: the server-rendered pages and index.html use a
 # <style> block. No upgrade-insecure-requests: a local run is plain http. MERIDIAN_CSP_REPORT_ONLY=1 sends the CSP
