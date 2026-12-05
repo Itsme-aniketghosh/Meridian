@@ -139,7 +139,7 @@ The first run is cold: about 66 minutes (cloning Spark and pulling ~62,000 Jira 
 From [infra/terraform/README.md](../infra/terraform/README.md#cost):
 - **Idle costs about $0** for the endpoint: it's billed only while a request runs, scales to zero, and the uptime check's calls are within the free tier. The schedule is paused, the buckets start empty, a secret with no value isn't billed.
 - **Alerts, the uptime check, the dashboard, the SLOs and the log-based metrics: $0.**
-- **The Airflow VM is the one thing billed while idle**: about **$12 a month** (~$0.40 a day: compute for ~4 hours a day, its disks, snapshots and Cloud NAT). Tear down when you're done.
+- **The Airflow VM is the one thing billed while idle**: about $12 a month (~$0.40 a day: compute for ~4 hours a day, its disks, snapshots and Cloud NAT). Tear down when you're done.
 - **The refresh job**: about 1 cent a run (deploy.toml `[jobs.refresh]`).
 - **A budget** of $25 alerts at 50, 90 and 100%, counted before credits.
 
