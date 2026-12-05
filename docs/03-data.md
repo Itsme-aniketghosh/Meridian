@@ -28,6 +28,11 @@ Meridian's code is MIT (`LICENSE`). The data keeps its own terms:
   (`Data-Pipeline/labels/`), with `@handles` and emails scrubbed
 - Defects4J: MIT
 
+Two things the website and the video use, under their own terms:
+
+- Geist and Geist Mono, the website's fonts: SIL Open Font License 1.1, self-hosted (`Data-Pipeline/site/public/fonts/`, with `OFL.txt`)
+- The launch video's music, "Happy Beats / Business Moves vol. 1" by Sascha Ende ([ende.app](https://ende.app)): CC BY 4.0, credited next to the video in the README and EXPO.md
+
 The raw ticket pulls carry real names, so DVC tracks them, not git (`snapshots/_cache/*.dvc`).
 
 ## Measured

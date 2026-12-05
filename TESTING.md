@@ -19,7 +19,7 @@ cd "Data-Pipeline"
 python -m unittest discover -s tests -t .
 ```
 
-Expect `Ran 342 tests ... OK (skipped=19)` (Windows, Python 3.11, Oct 27): 11 skipped need the team run, 5 need Airflow (`test_dag.Dag`), 2 need Great Expectations (`test_gx.Audit`), and 1 runs off Windows only (`test_resolve.ReexportLoop`, a re-export loop overflows Windows' C stack), so Mac and Linux skip 18. CI runs this on Linux and Windows for every pull request and push to main, after flake8 at 120 characters (`Data-Pipeline/setup.cfg`). The Airflow and GX tests run in their own jobs, and `test_pushcheck` runs with only the packages `push-check.yml` installs ([ci.yml](.github/workflows/ci.yml)).
+Expect `Ran 794 tests ... OK (skipped=29)` on Windows and 28 on Mac and Linux (Python 3.11; counted from CI on main, Dec 4). Of the 29: 14 need the team run, 5 need Airflow (`test_dag.Dag`), 2 need Great Expectations (`test_gx.Audit`), 3 need a second run (`test_run2`, `MERIDIAN_RUN2`), 4 need the real block (`test_views.RealBlock` with `MERIDIAN_VIEWS_BLOCK`, `test_views_no_names` with `MERIDIAN_BLOCK`), and 1 runs off Windows only (`test_resolve.ReexportLoop`, a re-export loop overflows Windows' C stack). CI's data job has no mlflow, so it also skips the 2 `HandOff` tests in `test_agents` and `test_jev`, which the model job runs: 31 on Windows, 30 on Linux. CI runs this on Linux and Windows for every pull request and push to main, after flake8 at 120 characters (`Data-Pipeline/setup.cfg`). The Airflow and GX tests run in their own jobs, and `test_pushcheck` runs with only the packages `push-check.yml` installs ([ci.yml](.github/workflows/ci.yml)).
 
 ## Every test, the team run included
 
@@ -33,7 +33,32 @@ export MERIDIAN_RUN_ID=c5118b019d642a9b                   # Mac, Linux
 python -m unittest discover -s tests -t .
 ```
 
-Expect `Ran 342 tests ... OK (skipped=7)` on Mac and Linux, 8 on Windows. The extra 11 check the Django answer keys (542 of 542 alias calls, 265 of 265 edit lines), the packages' precision and recall, the golden files, and every real call edge.
+Expect `Ran 794 tests ... OK (skipped=14)` on Mac and Linux, 15 on Windows. The extra 14 check the Django answer keys (542 of 542 alias calls, 265 of 265 edit lines), the packages' precision and recall, the diff drafter's bars, the golden files, and every real call edge.
+
+## Model-Pipeline
+
+The model's tests, in the same environment, a few minutes:
+
+```
+cd Model-Pipeline
+python -m unittest discover -s tests -t .
+```
+
+Expect `Ran 421 tests ... OK`, none skipped. CI's `model` job runs them in 3 shards on Linux and Windows. Its fourth shard runs flake8 on `model` and `tests`, then `python -m model.run_all --fake`: every model step for real on `tests/fake_table.py` in a temp folder, in under 2 minutes.
+
+## Model-Deployment
+
+The same fourth shard runs these from `Model-Deployment/`, after flake8 on `monitor serve refresh views ops`:
+
+```
+cd Model-Deployment
+python -m unittest discover -s tests -t . -p "test_drift.py"      # and the same for test_decay, test_report,
+                                                                  # test_fallback, test_refresh, test_views_start,
+                                                                  # test_system and test_ops
+python -m unittest discover -s serve/tests -t .
+```
+
+Expect 134 tests from the eight files (drift 10, decay 7, report 6, fallback 9, refresh 70, views_start 6, system 16, ops 10), all OK, and `Ran 31 tests ... OK (skipped=3)` from `serve/tests`: the 3 need the real block (`MERIDIAN_BLOCK`). The rest of `Model-Deployment/tests` run in the workflow each one guards: `deploy.yml` runs the whole folder, `infra.yml` runs `test_deploy_config` and `test_champion`, and `views.yml` runs `test_views_deploy`.
 
 ## The golden files
 
