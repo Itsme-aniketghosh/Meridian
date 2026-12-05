@@ -46,17 +46,17 @@ This report follows the order of the course's *Model Deployment Submission Guide
 
 Phase 1 built Meridian's data pipeline and phase 2 built the defect-risk model and the product around it. Both ran locally or in GitHub Actions, and the model registry was their only cloud piece. Phase 3 deploys the model to Google Cloud behind a public HTTPS endpoint, with no manual deployment steps. It also monitors the model's input data and its accuracy, monitors the service, and retrains when the data moves.
 
-**The model.** The phase 2 champion is a scikit-learn random forest that ranks pushes to Apache Spark by the risk that they introduce a bug. Its validation (2023) PR-AUC is **0.4067**, against a base rate of about 0.12. Version `85b4684ae33697e771ba4defa5cc4cb5618bcd6a`, `model.joblib` md5 `2a0c9cc656b43fc4e471c70223c4b4ca` ([phase 2 report §2](../../Model-Pipeline/report/REPORT.md)). On the held-out 2024 test year it beats the lines × files baseline by a paired +0.054 PR-AUC [+0.028, +0.081].
+**The model.** The phase 2 champion is a scikit-learn random forest that ranks pushes to Apache Spark by the risk that they introduce a bug. Its validation (2023) PR-AUC is 0.4067, against a base rate of about 0.12. Version `85b4684ae33697e771ba4defa5cc4cb5618bcd6a`, `model.joblib` md5 `2a0c9cc656b43fc4e471c70223c4b4ca` ([phase 2 report §2](../../Model-Pipeline/report/REPORT.md)). On the held-out 2024 test year it beats the lines × files baseline by a paired +0.054 PR-AUC [+0.028, +0.081].
 
 **What was deployed:**
 
-- **The model endpoint.** `meridian-risk`, a Cloud Run service. The champion and its precomputed history are baked into the image, and the md5s are checked at build and again at start.
-- **Infrastructure as code.** Terraform builds the whole project from `deploy.toml`, the one file that holds every name, threshold, schedule and budget.
-- **A no-hands deployment pipeline.** `deploy.yml` pulls the champion from the model registry and checks its md5. It builds the image and smoke-tests it on the runner, then deploys a revision with no traffic and smoke-tests that revision. A 10% canary runs for 3 minutes before traffic moves to 100%, and the service is smoke-tested again. Any failure rolls back to the revision that served before.
-- **A daily refresh job.** `meridian-refresh` is a Cloud Run job started by Cloud Scheduler. It pulls new Spark commits and Jira tickets, rebuilds the data block, and checks data drift and model decay. When a threshold is crossed it refits the model and runs the promotion gate.
-- **Promotion.** `model.yml` on `main` re-runs the gate and the bias checks, then pushes to the registry. `deploy.yml` deploys automatically when `model.yml` succeeds.
-- **Monitoring and alerting.** Cloud Monitoring runs uptime checks, six alert policies, two SLOs and a cost panel. Alerts go to Slack.
-- **The product.** The Meridian website (`meridian-views`) uses the live model on its *Check a push* page. It has its own deploy workflow (`views.yml`), smoke test, rollback and uptime check.
+- The model endpoint is `meridian-risk`, a Cloud Run service. The champion and its precomputed history are baked into the image, and the md5s are checked at build and again at start.
+- Terraform builds the whole project as code from `deploy.toml`, the one file that holds every name, threshold, schedule and budget.
+- `deploy.yml` deploys with no manual steps. It pulls the champion from the model registry and checks its md5, builds the image and smoke-tests it on the runner, then deploys a revision with no traffic and smoke-tests that revision. A 10% canary runs for 3 minutes before traffic moves to 100%, and the service is smoke-tested again. Any failure rolls back to the revision that served before.
+- `meridian-refresh`, a Cloud Run job started daily by Cloud Scheduler, pulls new Spark commits and Jira tickets, rebuilds the data block, and checks data drift and model decay. When a threshold is crossed it refits the model and runs the promotion gate.
+- For promotion, `model.yml` on `main` re-runs the gate and the bias checks, then pushes to the registry. `deploy.yml` deploys automatically when `model.yml` succeeds.
+- Cloud Monitoring runs uptime checks, six alert policies, two SLOs and a cost panel, and its alerts go to Slack.
+- The product, the Meridian website (`meridian-views`), uses the live model on its *Check a push* page. It has its own deploy workflow (`views.yml`), smoke test, rollback and uptime check.
 
 ### Results summary
 
@@ -101,7 +101,7 @@ flowchart LR
 
 ## 2. Cloud vs. Edge Deployment
 
-**Meridian is deployed to the cloud: Google Cloud Platform, region `us-east1`. The deployment service is Cloud Run** (a managed, container-based serverless platform), used both as a service (the endpoint) and as a job (the refresh and retraining).
+**Meridian is deployed to the cloud:** Google Cloud Platform, region `us-east1`. The deployment service is Cloud Run (a managed, container-based serverless platform), used both as a service (the endpoint) and as a job (the refresh and retraining).
 
 **Why cloud and not edge.** The model scores a push to a repository using that repository's whole commit history, which is about 7.6 MB of precomputed per-author and per-file state. The callers are CI and the Meridian website. There is no device, no offline use and no constrained hardware, so an edge deployment would add cost and nothing else ([PLAN §2](../PLAN.md)). §4 therefore does not apply.
 
@@ -161,9 +161,9 @@ POST /score  {"repo": "apache/spark", "sha": "<a commit in the block>"}
 
 Design choices that keep serving correct:
 
-- **One feature path.** A new push goes through `p9.push_features`, the same code that built the training features, so serving features cannot drift from training features (#140).
-- **Precomputed history.** Scoring a push by replaying Spark's history took 1.88 s, close to the 2 s bar. The refresh job now writes `history.pkl` (7.6 MB, keyed by email hash, with no email in it), and `deploy.yml` bakes it into the image. A push now scores in **21 ms** inside the image (#148, #149).
-- **Model checks at build and start.** `serve/buildcheck.py` refuses to build unless the baked-in model is the version and md5 that `deploy.yml` checked. The service refuses to start if the feature table's md5 is not the champion's `features_md5` (#143, #148). `/health` reports the version and md5 actually serving.
+- A new push goes through `p9.push_features`, the same code that built the training features, so serving features cannot drift from training features (#140).
+- Scoring a push by replaying Spark's history took 1.88 s, close to the 2 s bar. The refresh job now precomputes the history as `history.pkl` (7.6 MB, keyed by email hash, with no email in it), and `deploy.yml` bakes it into the image. A push now scores in 21 ms inside the image (#148, #149).
+- The model is checked at build and at start. `serve/buildcheck.py` refuses to build unless the baked-in model is the version and md5 that `deploy.yml` checked. The service refuses to start if the feature table's md5 is not the champion's `features_md5` (#143, #148). `/health` reports the version and md5 actually serving.
 
 ### 3.2 Deployment Automation
 
@@ -173,9 +173,9 @@ Deployment is fully scripted: Terraform for the infrastructure and GitHub Action
 
 - Files: `apis.tf`, `iam.tf`, `wif.tf`, `registry.tf`, `storage.tf`, `secrets.tf`, `run.tf`, `views.tf`, `scheduler.tf`, `monitoring.tf`, `product.tf` (dashboard), `budget.tf`, `airflow.tf`, `guard.tf`, `imports.tf`.
 - Every name comes from `deploy.toml` through [`deploy_config.py`](../deploy_config.py). A test fails if a `.tf` file or workflow hard-codes a name, or if phase 2's `model.toml` and `model.yml` disagree with `deploy.toml` (`tests/test_deploy_config.py`).
-- **Applied on the team project on Nov 19:** 4 resources imported (phase 2's registry, CI account, Workload Identity pool and provider), 46 added, 1 changed, 0 destroyed. A plan right after showed no changes (#138). On Dec 1, a full plan from `main` against the live project showed **"No changes. Your infrastructure matches the configuration."** ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §17).
-- **Least privilege:** one service account per job, each granted only on the resource it needs. The deploy account reads only `history/` in the cache bucket, never the data block (#153, #155). The serving container reads no bucket: its model and history are in its image.
-- **Guard:** a check stops any run on the team project before it can delete CI's sign-in, the registry or a bucket (#161).
+- Terraform was applied on the team project on Nov 19: 4 resources imported (phase 2's registry, CI account, Workload Identity pool and provider), 46 added, 1 changed, 0 destroyed. A plan right after showed no changes (#138). On Dec 1, a full plan from `main` against the live project showed **"No changes. Your infrastructure matches the configuration."** ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §17).
+- Access follows least privilege: one service account per job, each granted only on the resource it needs. The deploy account reads only `history/` in the cache bucket, never the data block (#153, #155). The serving container reads no bucket: its model and history are in its image.
+- A guard check stops any run on the team project before it can delete CI's sign-in, the registry or a bucket (#161).
 
 #### Model deployment: [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)
 
@@ -216,7 +216,7 @@ During all three runs, `/health` answered with the champion on 82 of 82 samples 
 
 ### 3.3 Connection to Repository
 
-The deployment is connected to the GitHub repository through GitHub Actions, signing in to GCP by **Workload Identity Federation**, which trusts this repository's `main` branch only (`infra/terraform/wif.tf`, no keys).
+GitHub Actions connects the deployment to the GitHub repository. It signs in to GCP by Workload Identity Federation, which trusts this repository's `main` branch only (`infra/terraform/wif.tf`, no keys).
 
 | Trigger | Workflow | What it does |
 |---|---|---|
@@ -240,8 +240,8 @@ The full guide, with troubleshooting, is [`Model-Deployment/DEPLOY.md`](../DEPLO
 **Prerequisites:**
 
 - A Google Cloud project with billing linked.
-- **Permissions:** you must own the project, and be able to create budgets on the billing account (Billing Account Administrator or Billing Account Costs Manager). Terraform creates every other role and service account.
-- **Easiest machine:** Google Cloud Shell, which already has `gcloud`, `docker`, `python3`, `curl` and `git` and is already signed in. Since June 20, 2026 it ships without Terraform: install the pinned, checksummed 1.16.4 from [`infra/terraform/README.md`](../../infra/terraform/README.md#run-it) (five lines, into `~/bin`).
+- You must own the project, and be able to create budgets on the billing account (Billing Account Administrator or Billing Account Costs Manager). Terraform creates every other role and service account.
+- The easiest machine is Google Cloud Shell, which already has `gcloud`, `docker`, `python3`, `curl` and `git` and is already signed in. Since June 20, 2026 it ships without Terraform: install the pinned, checksummed 1.16.4 from [`infra/terraform/README.md`](../../infra/terraform/README.md#run-it) (five lines, into `~/bin`).
 
 **On a laptop** (Linux or macOS; on Windows use WSL or Cloud Shell):
 
@@ -339,13 +339,13 @@ The automated check, which compares against the model pipeline's own score to 1e
 
 **Label latency shapes the design.** A commit counts as bug-inducing only once a later fix is traced back to it, which can take up to 365 days. Accuracy-type metrics on fresh traffic are therefore not available in real time. Meridian monitors three layers:
 
-1. **Data drift**, the early signal, computed on every daily refresh.
-2. **Model decay**, measured only on windows whose labels have settled.
-3. **Service health**, measured continuously in Cloud Monitoring.
+1. Data drift, the early signal, computed on every daily refresh.
+2. Model decay, measured only on windows whose labels have settled.
+3. Service health, measured continuously in Cloud Monitoring.
 
 ### 5.1 Monitoring for Model Decay and Data Shift
 
-**Performance metric.** The data is imbalanced (positive rate 6–13%) and the model is used as a ranking, so the decay metric is **PR-AUC**. The decision metric is the **paired bootstrap difference against the lines × files baseline**, because PR-AUC on its own falls whenever the base rate falls. Precision, recall and F1 at the alert threshold are reported by the phase 2 pipeline. The model is never used to fire alerts on its own, because it cannot reach the 0.80 precision bar ([phase 2 report §10](../../Model-Pipeline/report/REPORT.md)).
+**Performance metric.** The data is imbalanced (positive rate 6–13%) and the model is used as a ranking, so the decay metric is PR-AUC. The decision metric is the paired bootstrap difference against the lines × files baseline, because PR-AUC on its own falls whenever the base rate falls. Precision, recall and F1 at the alert threshold are reported by the phase 2 pipeline. The model is never used to fire alerts on its own, because it cannot reach the 0.80 precision bar ([phase 2 report §10](../../Model-Pipeline/report/REPORT.md)).
 
 Code: [`monitor/decay.py`](../monitor/decay.py), [`monitor/report.py`](../monitor/report.py).
 
@@ -357,12 +357,12 @@ Code: [`monitor/decay.py`](../monitor/decay.py), [`monitor/report.py`](../monito
 | 2023H2 | 231 | 10.7% | 0.380 | +0.068 [+0.029, +0.102] |
 | 2025H1 | 103 | 6.5% | 0.213 | +0.032 [**−0.016**, +0.083] |
 
-The signed run uses `model.toml`'s 2,000 reps at seed 1 and gives [−0.010, +0.079] for 2025H1. 2025's PR-AUC is low mostly because the base rate halved: lines × files falls the same way, 0.309 → 0.168. What the paired comparison shows is that the model's edge over the baseline is **no longer clear of zero**, which is a decay signal.
+The signed run uses `model.toml`'s 2,000 reps at seed 1 and gives [−0.010, +0.079] for 2025H1. 2025's PR-AUC is low mostly because the base rate halved: lines × files falls the same way, 0.309 → 0.168. The paired comparison shows that the model's edge over the baseline is no longer clear of zero, which is a decay signal.
 
 **Service and operational monitoring** (Cloud Monitoring, [`infra/terraform/monitoring.tf`](../../infra/terraform/monitoring.tf), [`product.tf`](../../infra/terraform/product.tf), applied Nov 24 and Dec 2–3; #160, #171, #206, #211, #219):
 
-- **Uptime checks** on `/health` and on the website's `/api/home`, from 3 US regions every 5 minutes (about 52,000 checks a month, of 1 million free).
-- **Six alert policies:**
+- Uptime checks on `/health` and on the website's `/api/home`, from 3 US regions every 5 minutes (about 52,000 checks a month, of 1 million free).
+- Six alert policies:
   - `/health` failing from 2+ regions;
   - the website failing from 2+ regions;
   - 5xx above 1% over 10 minutes;
@@ -371,8 +371,8 @@ The signed run uses `model.toml`'s 2,000 reps at seed 1 and gives [−0.010, +0.
   - drift found (log-based, on the job's structured line).
 
   An alert closes within 30 minutes once its data stops, so the next failure pages again.
-- **SLOs over 7 days:** 99% of requests not 5xx, and 95% of requests within 2 s.
-- **One product dashboard**, "Meridian: the whole product":
+- SLOs over 7 days: 99% of requests not 5xx, and 95% of requests within 2 s.
+- One product dashboard, "Meridian: the whole product":
   - top row: drift; website and scoring uptime; refresh runs; scoring error budget; cost per 1,000 scores at list price;
   - below: latency p50/p95 against 2 s; cold starts against 15 s; instances against the max; scores per hour by model version; refresh runs by outcome; drift checks by verdict; Airflow; every alert.
 
@@ -392,10 +392,10 @@ The drift tile in Figure 1 is empty because the job was still running its Nov 28
 
 **Method.** [`monitor/drift.py`](../monitor/drift.py) compares the input feature distribution of recent commits with a reference distribution, feature by feature, using two measures:
 
-- **PSI** (Population Stability Index), with 10 decile bins from the reference.
-- **Evidently AI's default per-feature statistical tests** and its dataset-drift share. Evidently 0.7.23 does not import under the pinned pandas 3.1.0, so `drift.py` reimplements Evidently's default stattests with scipy, and `test_drift.py` pins their behaviour.
+- PSI (Population Stability Index), with 10 decile bins from the reference.
+- Evidently AI's default per-feature statistical tests and its dataset-drift share. Evidently 0.7.23 does not import under the pinned pandas 3.1.0, so `drift.py` reimplements Evidently's default stattests with scipy, and `test_drift.py` pins their behaviour.
 
-**Reference distribution.** The first design compared against the training distribution (2015–2022). After validation (§5.3), the reference is the **latest calendar year whose labels have settled**, so it rolls forward with each refresh (`deploy.toml [drift] reference = "latest_year"`).
+**Reference distribution.** The first design compared against the training distribution (2015–2022). After validation (§5.3), the reference is the latest calendar year whose labels have settled, so it rolls forward with each refresh (`deploy.toml [drift] reference = "latest_year"`).
 
 **Features watched:** the model's top 5 features: `la` (lines added), `nf` (files), `prior_bug_fixes`, `nd` (directories), `ld` (lines deleted).
 
@@ -407,9 +407,9 @@ The drift tile in Figure 1 is empty because the job was still running its Nov 28
 | Last 30 days, Sep 1 – Oct 1 2026 | 454 | `la` 0.28 (median 29 → 78.5), `prior_bug_fixes` 0.22 | 62% | yes |
 | 2025–26, `--simulate` (every commit 10× larger) | 7,238 | all five | 75% | yes |
 
-The trigger used for the demo is **real drift, not a planted one**. `--simulate` stays for tests and for exercising the "not better, kept" branch.
+The trigger used for the demo is real drift, not a planted one. `--simulate` stays for tests and for exercising the "not better, kept" branch.
 
-**In production.** Every daily refresh writes a D2 monitoring report to GCS ([`monitor/reports/`](../monitor/reports/)). The first nightly run (Nov 28, execution `meridian-refresh-cfk8j`) found **PSI 0.4616 on `la`** on block `2191749f1ff8d2ad`, and Cloud Monitoring's drift alert fired to Slack (Figure 5).
+**In production.** Every daily refresh writes a D2 monitoring report to GCS ([`monitor/reports/`](../monitor/reports/)). The first nightly run (Nov 28, execution `meridian-refresh-cfk8j`) found PSI 0.4616 on `la` on block `2191749f1ff8d2ad`, and Cloud Monitoring's drift alert fired to Slack (Figure 5).
 
 ### 5.3 Threshold for Triggering Retraining
 
@@ -451,8 +451,8 @@ When the D2 report's `retrain` flag is true, because drift or decay crossed its 
 
 **Two decisions made by the team, and why:**
 
-1. **The job stops at the gate** (`[retrain] until = "gate"`). The registry versions a model by its git SHA and refuses to push from a container image, so a refit cannot be registered from inside the job ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §14). Promotion goes through `model.yml` on `main`, which runs the same gate plus the registry's noise rule (decided Nov 27, RUN-LOG §15). The hand-off between the job's verdict and `model.yml` is currently started by a person.
-2. **The retrain switch is off in git** (`[retrain] enabled = false`) until the team turns it on. While it is off, the job logs "retrain due, switch off" and does nothing else (#169). Every nightly run since Nov 28 has logged "retrain due", because drift is real.
+1. The job stops at the gate (`[retrain] until = "gate"`). The registry versions a model by its git SHA and refuses to push from a container image, so a refit cannot be registered from inside the job ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §14). Promotion goes through `model.yml` on `main`, which runs the same gate plus the registry's noise rule (decided Nov 27, RUN-LOG §15). The hand-off between the job's verdict and `model.yml` is currently started by a person.
+2. The retrain switch is off in git (`[retrain] enabled = false`) until the team turns it on. While it is off, the job logs "retrain due, switch off" and does nothing else (#169). Every nightly run since Nov 28 has logged "retrain due", because drift is real.
 
 **Proven on Cloud Run** (Appendix B):
 
@@ -650,11 +650,11 @@ Cost: about 1,960 s of job time at 2 vCPU and 8 GiB, **about $0.13** at list pri
 
 ## Appendix D. Cost
 
-- **Target:** under $10 for the phase (raised from $5 on Nov 28 for the Airflow VM and the expo's warm instances). The budget is $25 for Nov 17 – Dec 7, with alerts at 50, 90 and 100%, counted **before credits**: with credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
-- **Idle cost about $0:** Cloud Run bills only while a request runs; the buckets keep no soft-deleted copies; alerts, uptime checks, dashboard, SLOs and log-based metrics are free at this volume ([`infra/terraform/README.md`](../../infra/terraform/README.md)).
-- **Measured:** integration tests about $0.13; a refresh run about 1 cent; $0.032 per 1,000 scores at list price on the dashboard (Dec 3).
-- **The one idle cost** is the Airflow VM: about $12 a month on its ~4 h daily window, about $5 for the rest of the phase (approved Nov 25).
-- **Actual spend for Nov 17 – Dec 7:** to be read from the billing page (before credits) at submission, together with whether any budget alert fired.
+- The target is under $10 for the phase (raised from $5 on Nov 28 for the Airflow VM and the expo's warm instances). The budget is $25 for Nov 17 – Dec 7, with alerts at 50, 90 and 100%, counted before credits: with credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
+- Idle cost is about $0: Cloud Run bills only while a request runs; the buckets keep no soft-deleted copies; alerts, uptime checks, dashboard, SLOs and log-based metrics are free at this volume ([`infra/terraform/README.md`](../../infra/terraform/README.md)).
+- Measured: integration tests about $0.13; a refresh run about 1 cent; $0.032 per 1,000 scores at list price on the dashboard (Dec 3).
+- The one idle cost is the Airflow VM: about $12 a month on its ~4 h daily window, about $5 for the rest of the phase (approved Nov 25).
+- Actual spend for Nov 17 – Dec 7 is to be read from the billing page (before credits) at submission, together with whether any budget alert fired.
 
 ## Appendix E. Interface contracts (D1–D5)
 
@@ -693,13 +693,13 @@ Phase 2's model contract is carried into serving. The champion's version and md5
 
 **Limitations of the deployed system:**
 
-- **A refit cannot beat the champion yet.** The train and validation windows only move when the snapshot crosses into a new year, so drift fires daily but a retrain has nothing new to learn from (refit 0.40667 = champion).
-- **The registry cannot take a refit from the job.** It versions by git SHA and refuses pushes from an image. Planned: version retrains as `<sha>-<block run_id>` and join the two halves of the loop.
-- **Deliberate hand-offs:** `deploy.yml` is held disabled between supervised runs during the freeze, and a person starts `model.yml` after the job's gate verdict.
-- **Cold-start margin** is 0.6 s on one revision. One instance stays warm during the expo.
-- **Alerts and SLOs also count** the uptime check and no-traffic revisions, because Cloud Run's metrics cannot tell paths apart. A failed smoke test on a no-traffic revision can therefore page.
-- **The fallback check** misses slices under 30 texts, and with no LLM in the job it often has nothing to judge.
-- **`prior_bug_fixes` falls year on year** (median 12 in 2016, 1 in 2025–26). Whether this is Spark maturing or fixes not yet found at the snapshot needs each year re-read at a later snapshot.
+- A refit cannot beat the champion yet. The train and validation windows only move when the snapshot crosses into a new year, so drift fires daily but a retrain has nothing new to learn from (refit 0.40667 = champion).
+- The registry cannot take a refit from the job. It versions by git SHA and refuses pushes from an image. Planned: version retrains as `<sha>-<block run_id>` and join the two halves of the loop.
+- Two hand-offs are deliberate: `deploy.yml` is held disabled between supervised runs during the freeze, and a person starts `model.yml` after the job's gate verdict.
+- The cold-start margin is 0.6 s on one revision. One instance stays warm during the expo.
+- Alerts and SLOs also count the uptime check and no-traffic revisions, because Cloud Run's metrics cannot tell paths apart. A failed smoke test on a no-traffic revision can therefore page.
+- The fallback check misses slices under 30 texts, and with no LLM in the job it often has nothing to judge.
+- `prior_bug_fixes` falls year on year (median 12 in 2016, 1 in 2025–26). Whether this is Spark maturing or fixes not yet found at the snapshot needs each year re-read at a later snapshot.
 
 **Open before submission:**
 
