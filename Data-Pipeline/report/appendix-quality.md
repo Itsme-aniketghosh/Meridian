@@ -39,7 +39,7 @@ On Windows on Oct 25, v1's golden check was 20 of 24. Jedi's folder order change
 
 *Rows per table on a log scale, where raw git and Jira history make up most of the block.*
 
-The biggest are `commit_file` (849,643) and `ticket_map` (246,428). The output is 1,526 call sites, 25 blast-radius rows and 43 ticket chains. `blocked_by` is empty.
+The biggest are `commit_file` (849,648) and `ticket_map` (246,752). The output is 1,526 call sites, 25 blast-radius rows and 43 ticket chains. `blocked_by` is empty.
 
 ![](figures/missing_share.png)
 
