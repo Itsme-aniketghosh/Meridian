@@ -57,7 +57,7 @@ flowchart LR
     writer --> fg{"Fact gate"}
     fg -- "pass" --> views["Views<br/>staff · owner · consumer · tickets · push"]
     fg -- "miss" --> tmpl["Template"] --> views
-    cache[("LLM cache<br/>1,353 entries")] <--> writer
+    cache[("LLM cache<br/>1,372 entries")] <--> writer
     diffs["Diff drafter<br/>codemod first"] --> views
   end
 

@@ -60,7 +60,7 @@ One SQLite file, the block: `published/<run_id>.sqlite`, 1,788,375 rows in 25 ta
 | Table | Rows | Phase 2 uses it for |
 |---|---:|---|
 | `git_commit` | 139,228 (45,312 Spark first-parent) | the model: one row per commit |
-| `commit_file` | 849,643 | the model: lines added and deleted, files and directories touched |
+| `commit_file` | 849,648 | the model: lines added and deleted, files and directories touched |
 | `bug_inducing` | 26,302 | the model's label |
 | `file_bug_fixes` | 1,492 | the fragility baseline, and "risky" in the views |
 | `commit_ticket`, `ticket` | 42,191 · 74,015 | model features; ticket tools; the writer agent's facts |
