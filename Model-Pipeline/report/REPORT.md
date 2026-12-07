@@ -261,7 +261,7 @@ Every LLM here gets the same checks: the fact gate validates its text, its fallb
 | **Graph walkers** | When the context builder fails, query the code graph: named queries only, read-only, capped | rules; walk-v0, walk-v1 | Fixture with the tool made to fail and the cause outside its context: found. walk-v1 on 20% of stalls, in shadow | Ran for 20 real stalls; a rerun makes 0 queries |
 | **Diff drafter** | Drafts the replacement line, codemod first | codemod; LLM ladder | 3 models on the 12 lines the codemod refuses, same rule as the writer | 0 of 12 each: codemod only. Django 95.1%, packages 73.2% |
 | **Fact gate** | Every number, path, ticket, SHA, date and team in LLM text must be in the facts; any miss ships the template | code | 400 planted texts, 4,000 over 10 seeds, then 816 real answers with every rejection read by hand | All planted errors caught; 23 of 27 real rejects were right, fixed in the facts |
-| **LLM cache** | sha256(model, prompt version, facts), committed | | Fault 18: delete one entry, only that task calls again | Reruns: 0 calls, 1,353 entries before and after |
+| **LLM cache** | sha256(model, prompt version, facts), committed | | Fault 18: delete one entry, only that task calls again | Reruns: 0 calls, the cache unchanged (1,372 entries) |
 
 ### 8.2 Validation: the fact gate
 
@@ -298,7 +298,7 @@ Every model choice had its rule written and committed before its run, and every 
 | Stall reason | 68 | 0 | 0 |
 | Ticket draft | 68 | 0 | 0 |
 | Consumer | 68 | 41, flagged | **0** |
-| Walk | 20 | 19 | 19 (N < 30, not judged) |
+| Walk | 20 | 19 | 0 after gap 27 (N < 30, not judged) |
 
 - **Diff match** by repo: 866 of 1,503 (0.576). `django-oscar` and the pooled small packages are flagged and accepted: no single `url()` style closes the gap, since each real migration chose its own.
 - Most slices are under 30, and the judged ones have power 0.23–0.34. A pass here says little.
