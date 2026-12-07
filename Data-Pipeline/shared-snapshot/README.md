@@ -66,7 +66,7 @@ You need Python 3.11, git and about 5 GB free.
    | Table | Rows |
    |---|---:|
    | `git_commit` | 139,228 |
-   | `commit_file` | 849,643 |
+   | `commit_file` | 849,648 |
    | `ticket` | 74,015 (59,491 Spark, 14,524 GitLab) |
    | `ticket_event` | 235,252 |
    | `ticket_link` | 61,615 |
