@@ -19,7 +19,7 @@ Every name (service, region, buckets, image repo, accounts) comes from [deploy.t
 
 **A Google Cloud project with billing linked.** Create it at console.cloud.google.com/projectcreate and link a billing account. You must own the project, and be able to create budgets on the billing account (Billing Account Administrator or Costs Manager).
 
-**The easy machine is Cloud Shell**: it has `gcloud`, `docker`, `python3`, `curl` and `git`, and you're already signed in. It lacks Terraform since June 20, 2026; install the pinned one from [infra/terraform/README.md](../infra/terraform/README.md#run-it) (five lines, into `~/bin`).
+**The easy machine is Cloud Shell**: it has `gcloud`, `docker`, `python3`, `curl` and `git`, and you're already signed in. Its own Terraform (`/google/bin/terraform`) is not the pinned version; install the pinned one from [infra/terraform/README.md](../infra/terraform/README.md#run-it) (five lines, into `~/bin`).
 
 **On a laptop** (Linux or macOS; on Windows, use WSL or Cloud Shell), you need:
 

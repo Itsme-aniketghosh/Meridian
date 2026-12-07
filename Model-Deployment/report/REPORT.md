@@ -174,7 +174,7 @@ Planted broken images, Nov 28 on `main` (#158, #183):
 **Setup** ([`DEPLOY.md`](../DEPLOY.md) has the full guide and troubleshooting)
 
 - A GCP project with billing linked; project owner, plus Billing Account Administrator or Costs Manager for the budget.
-- Easiest in Cloud Shell, which has `gcloud`, `docker`, `python3`, `curl` and `git`. Since June 20, 2026 it lacks Terraform: install the pinned 1.16.4 from the [Terraform README](../../infra/terraform/README.md#run-it) (five lines).
+- Easiest in Cloud Shell, which has `gcloud`, `docker`, `python3`, `curl` and `git`. Its own Terraform (`/google/bin/terraform`) is not the pinned version: install 1.16.4 from the [Terraform README](../../infra/terraform/README.md#run-it) (five lines).
 - On a laptop: Python ≥ 3.11, Terraform ≥ 1.7, Google Cloud CLI, Docker ≥ 23. `bootstrap.sh` checks each and stops with a message if one is missing.
 
 **Deploy**
