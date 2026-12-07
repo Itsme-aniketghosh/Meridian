@@ -12,7 +12,7 @@ Phase 3 · Submitted December 7, 2026 · Code freeze tag `freeze-dec3` (Dec 3), 
 | Automation | Terraform; GitHub Actions (build, test, deploy, canary, rollback); a nightly Cloud Run job (refresh, monitoring, retraining) |
 | Monitoring | Cloud Logging, Cloud Monitoring (uptime checks, 6 alert policies, 2 SLOs, a dashboard), Slack |
 | Replication | One script, [`bootstrap.sh`](../bootstrap.sh); full guide in [`DEPLOY.md`](../DEPLOY.md) |
-| Video | **[video link to be added]** (§7) |
+| Video | **[Watch the video](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view)** (§7) |
 
 Sections 1–8 follow the order of the course's *Model Deployment Submission Guidelines*. Each claim names the run, file or pull request (`#N`) behind it. The pass bars were written before the runs (Appendix A); open items are in Appendix E.
 
@@ -320,11 +320,11 @@ All go to Slack `#meridian-alerts`; no message names a person.
 
 ## 7. Video
 
-**Link: [video link to be added]** · recorded Dec 6, 2026 on a new GCP project.
+**Link: [https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view)** · recorded Dec 6, 2026 on a new GCP project.
 
 | Guideline item | In the video |
 |-|-|
-| Fresh environment | A new project with billing linked and a reset Cloud Shell: an empty home folder, no Terraform |
+| Fresh environment | A new project with billing linked and a reset Cloud Shell: an empty home folder, and only Cloud Shell's own Terraform (`/google/bin/terraform`), not the pinned one |
 | Setup and dependencies | Tool versions checked; Terraform 1.16.4 installed from the pinned instructions; the repository cloned |
 | Automated deployment | `bootstrap.sh <project-id>` end to end (sped up): Terraform, image build and push, revision with no traffic, smoke tests, 100% of traffic |
 | Verification | `curl /health` names the champion (HTTP 200); `curl /score` returns risk 0.4947 with a P9 alert; then the website deployed on the same project |
