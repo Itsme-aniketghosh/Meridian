@@ -137,7 +137,7 @@ POST /score  {"repo": "apache/spark", "sha": "<a commit in the block>"}
 | Guideline | How `deploy.yml` does it |
 |-|-|
 | Pull the latest model | Reads the registry's champion pointer, downloads the model and checks its md5 ([`champion.py`](../champion.py)) |
-| Deploy or update | Build → smoke test on the runner → push → revision at 0% → smoke test → 10% canary → 100% → smoke test. If the champion already serves, it ends green with nothing built |
+| Deploy or update | Build → smoke test on the runner → push → revision at 0% → smoke test → 10% canary → 100% → smoke test. On an automatic trigger, if the champion already serves, it ends green with nothing built; a run by hand deploys anyway |
 | Monitor and log the status | Run summary, a JSON `deploy` log line, a Slack post, and scores per hour by model version on the dashboard |
 
 - Smoke test: `/health` names the champion, and `/score` for a fixed commit matches the model pipeline's own score within 1e-9. It compares with the pipeline, not the server's code, so a scoring bug can't agree with itself (#157).
@@ -148,7 +148,7 @@ Planted broken images, Nov 28 on `main` (#158, #183):
 
 | Run | Fault | Outcome |
 |-|-|-|
-| 46192113243 | Wrong score (one feature read as 0) | Stopped at the revision's smoke test; 0% traffic; Slack "deploy stopped" |
+| 46192113243 | Wrong score (one feature read as 0) | Stopped at the revision's smoke test; 0% traffic; Slack "deploy stopped". The runner's own smoke test is skipped for this test, so main's check is the one shown stopping it |
 | 46192460510 | 2.5 s per score | Failed the canary (p95 2,660 ms), rolled back in 5 s |
 | 46192931699 | None | Canary passed (p95 231 ms, 0 errors in 360 calls); 100% |
 
