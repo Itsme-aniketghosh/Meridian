@@ -65,7 +65,7 @@ You need:
 - `gcloud`;
 - Python 3.11 or later, which reads `deploy.toml` (or `pip install tomli` on an older Python).
 
-**Cloud Shell** has `gcloud` and Python, but since June 20, 2026 it no longer includes Terraform. Install a pinned one into your home directory, which persists between sessions:
+**Cloud Shell** has `gcloud` and Python, and its own Terraform (`/google/bin/terraform`, seen Dec 6, 2026), which isn't the pinned version. Install the pinned one into your home directory, which persists between sessions and comes first on `PATH`:
 
 ```bash
 V=1.16.4; mkdir -p ~/bin && cd "$(mktemp -d)"
