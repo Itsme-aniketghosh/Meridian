@@ -67,7 +67,7 @@ The team run is `c5118b019d642a9b` (v1 was `70dd1dabfed544b8`, kept as `golden/7
 1. The fixture, everywhere. The sha256 of all 25 `.jsonl` files and of every SQLite table's rows must equal `Data-Pipeline/golden/fixture.json`. Rows, not the `.sqlite` file, whose header holds the SQLite version.
 2. The team run, only with `MERIDIAN_RUN_ID` set and `out/c5118b019d642a9b/` present. The md5 and size of all 24 `.jsonl` outputs must equal `Data-Pipeline/golden/c5118b019d642a9b.json` (`run.jsonl` holds a per-machine `image_digest`, so it's left out). Never in CI: the team data is private.
 
-The golden values come from the pipeline's Docker image, and on Oct 27 all 24 matched. One known difference: a git other than the image's 2.39 can see a few renames differently in `commit_file` (9 of 849,648 rows with git 2.50).
+The golden values come from the pipeline's Docker image, and on Oct 27 all 24 matched. One known difference: a git other than the image's 2.39 can see a few renames differently in `commit_file` (9 of 849,643 rows with git 2.50).
 
 To change the fixture's bytes on purpose, run `python -m tests.test_golden --update` from `Data-Pipeline/` and say why in the commit. The team-run file is never regenerated: a contract change means a new `run_id` and a new golden file.
 
