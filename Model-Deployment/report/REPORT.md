@@ -46,7 +46,7 @@ Sections §1–§8 follow the order of the course's *Model Deployment Submission
 
 ## 1. Overview
 
-- Phases 1 (data pipeline) and 2 (defect-risk model and product) ran locally or in GitHub Actions; their only cloud piece was the model registry (a store of versioned models).
+- Phases 1 (data pipeline) and 2 (defect-risk model and product) ran locally or in GitHub Actions; their only cloud pieces were the model registry (a store of versioned models) and the keyless sign-in GitHub Actions uses to push to it (Workload Identity Federation).
 - Phase 3 deploys the model to Google Cloud behind a public HTTPS endpoint, with no manual deployment steps.
 - It monitors the input data, the model's accuracy and the service, and can refit the model when the data moves. The retrain switch is off in git until the team turns it on (§5.4).
 
@@ -60,7 +60,7 @@ Sections §1–§8 follow the order of the course's *Model Deployment Submission
 **What was deployed:**
 
 - Model endpoint: `meridian-risk`, a Cloud Run service. The champion and its precomputed history are baked into the image; md5s checked at build and again at start.
-- Terraform (infrastructure written as code) builds the whole project from `deploy.toml`, the one file that holds every name, threshold, schedule and budget.
+- Terraform (infrastructure written as code) builds the project from `deploy.toml`, the one file that holds every name, threshold, schedule and budget, apart from the names of the log-based metrics, SLOs and dashboard, which are in the `.tf` files.
 - `deploy.yml` deploys with no manual steps:
   1. pulls the champion from the model registry and checks its md5;
   2. builds the image and smoke-tests it on the runner (smoke test = a quick check that answers are right);
@@ -89,7 +89,7 @@ Terms: p95 = 95% of calls were faster; cold start = a new instance's time to fir
 | Retraining loop | On Cloud Run: drift → refit → gate in **7 m 57 s**; a refit that is not better is refused and the champion is kept (gate exit 3); `deploy.yml` starts **3 s** after `model.yml`; no refit has beaten the champion yet, so a better model has never been deployed (Appendix G) | [`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §15, #179 |
 | Notifications | Posted to Slack for real: deploy stopped, canary failed and rolled back, new model deployed, drift found; a real "retraining triggered" post is still open (Appendix G) | §5.5, [`figures/`](figures/) |
 | Replication | `bootstrap.sh` on a fresh project, run on Dec 3 by a teammate who did not build it (§3.4); its `/health` and `/score` record is still to be attached (Appendix G) | #229 |
-| Cost | Integration tests about **$0.13**; monitoring $0; budget of $25 with alerts at 50/90/100%; actual phase spend pending | Appendix D |
+| Cost | Integration tests about **$0.10**; monitoring $0; budget of $25 with alerts at 50/90/100%; actual phase spend pending | Appendix D |
 
 ### Architecture
 
@@ -141,11 +141,11 @@ CORS = the browser rule that lets the website call the model's address.
 | **Artifact Registry** | `meridian-models` (the model registry, from phase 2) and `meridian-images` (container images) | It already held the champion |
 | **Cloud Storage** | Data block, monitoring reports, caches: private buckets, public access prevented | The block holds real names and is never public |
 | **Cloud Logging and Cloud Monitoring** | Structured logs, uptime checks, alerts, SLOs, dashboard | Built in, $0 at our volume |
-| **Secret Manager** | Slack webhook, Airflow passwords | No secrets in git or in images |
-| **Compute Engine** VM `meridian-airflow` | Phase 1's Airflow (the scheduler that runs the data pipeline), for the full product pipeline and the weekly rebuild, on a daily ~4 h window | Approved Nov 25 (#172) |
+| **Secret Manager** | Slack webhook, the refresh job's GitHub token (`repository_dispatch`, D3), Airflow passwords | No secrets in git or in images |
+| **Compute Engine** VM `meridian-airflow` | Phase 1's Airflow (the scheduler that runs the data pipeline), for the full product pipeline and the weekly rebuild, on a daily ~4 h window | Approved Nov 25 (#172); applied Nov 27 (#191); runs 01:45–06:00 UTC daily |
 | **IAM + Workload Identity Federation** | GitHub Actions signs in without keys (it shows a short-lived token instead), from this repository's `main` only | The university blocks service-account keys |
 | **GitHub Actions** | CI, build, deploy, canary, rollback | Where CI already ran |
-| **Terraform** | All of the above | Deployment is not a manual process |
+| **Terraform** | All of the above GCP resources; a person adds the secrets' values and connects Slack, once each (§3.2) | Deployment is not a manual process |
 
 **Alternatives considered and rejected** ([PLAN §2](../PLAN.md)):
 
@@ -168,7 +168,7 @@ CORS = the browser rule that lets the website call the model's address.
 | Guideline concept | How it is configured on Cloud Run | Where |
 |---|---|---|
 | Container / pod | One container per instance from `Model-Deployment/serve/Dockerfile` (`python:3.11-slim`, non-root): **1 vCPU, 1 GiB**, **concurrency 20** requests per instance, **30 s** request timeout | `deploy.toml [services.risk]`, [`infra/terraform/run.tf`](../../infra/terraform/run.tf) |
-| Replicas / autoscaling | **0 to 2 instances**; scales to zero when idle. `[warm] instances` is 0 in git; for the expo it is set to 1 from the evening of Dec 7 to 2 PM on Dec 8 (then 0 again), which keeps one instance warm at the service level | `deploy.toml [services.risk]`, `[warm]` |
+| Replicas / autoscaling | **0 to 2 instances**; scales to zero when idle. `[warm] instances` is 0 in git; for the expo it is set to 1 from the evening of Dec 7 to 2 PM on Dec 8 (then 0 again), which keeps one instance warm at the service level | `deploy.toml [services.risk]`, `[warm]` (#202) |
 | Service / load balancing | Google's front end terminates HTTPS, redirects http → https, and balances requests across instances and across revisions by traffic percentage | Cloud Run |
 | Versioning | Every deploy is a new **revision** tagged `c-<model version>` (planted test images get `p-…`), so any revision can be addressed by its tag URL and rolled back to by name | `deploy.yml`, [`traffic.py`](../traffic.py) |
 | Traffic management | New revision at 0% → smoke test → **10% canary for 180 s** → 100% → smoke test; rollback moves 100% back to the previous revision | `deploy.toml [canary]`, [`canary.py`](../canary.py) |
@@ -194,16 +194,16 @@ Design choices that keep serving correct:
 
 ### 3.2 Deployment Automation
 
-- Fully scripted: Terraform (infrastructure as code) and GitHub Actions (GitHub's job runner). No console clicks.
+- Fully scripted: Terraform (infrastructure as code) and GitHub Actions (GitHub's job runner). One console step, done once with #171: connecting Slack to Cloud Monitoring, which Google offers only in the console; Terraform then finds that channel by name. Each secret's value is added once by a person, so none is in git or in Terraform's state.
 
 #### Infrastructure: Terraform ([`infra/terraform/`](../../infra/terraform/README.md))
 
 - Files: `apis.tf`, `iam.tf`, `wif.tf`, `registry.tf`, `storage.tf`, `secrets.tf`, `run.tf`, `views.tf`, `scheduler.tf`, `monitoring.tf`, `dashboard.tf` (log-based metrics, SLOs = service targets), `product.tf` (dashboard), `budget.tf`, `airflow.tf`, `guard.tf`, `imports.tf`, plus `main.tf`, `variables.tf` and `outputs.tf`.
-- Names: all from `deploy.toml` via [`deploy_config.py`](../deploy_config.py); `tests/test_deploy_config.py` fails on a hard-coded name in a `.tf` file or workflow, or if phase 2's `model.toml` and `model.yml` disagree with `deploy.toml`.
+- Names: from `deploy.toml` via [`deploy_config.py`](../deploy_config.py), apart from the log-based metrics', SLOs' and dashboard's, which are in the `.tf` files; `tests/test_deploy_config.py` fails on a hard-coded `deploy.toml` name in a `.tf` file or workflow, or if phase 2's `model.toml` and `model.yml` disagree with `deploy.toml`.
 - Applied Nov 19 on the team project: 4 imported (phase 2's registry, CI account, Workload Identity pool and provider), 46 added, 1 changed, 0 destroyed. A plan (Terraform's dry run) right after: no changes (#138).
-- Dec 1: a full plan from `main` against the live project printed "No changes. Your infrastructure matches the configuration." ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §17).
-- Least privilege: one service account per job, granted only on its resource. Deploy reads only `history/` in the cache bucket, never the data block (#153, #155); the serving container reads no bucket (all in its image).
-- Guard check: stops any run on the team project before it deletes CI's sign-in, the registry or a bucket (#161).
+- Dec 5, after #240 was applied: a full plan from `main` (`cdd83e5`) against the live project printed "No changes. Your infrastructure matches the configuration." ([`refresh/RUN-LOG.md`](../refresh/RUN-LOG.md) §19).
+- Least privilege: one service account per job, granted only on its resource, apart from two project-wide roles: the refresh job's metric writer, which Google grants only per project, and Vertex AI user on `meridian-ci`, granted outside Terraform. Deploy reads only `history/` in the cache bucket, never the data block (#153, #155); the serving container reads no bucket (all in its image).
+- Guard check: stops a run on the team project before it deletes CI's sign-in, the registry or a bucket (#161). An `apply -target` skips it, as the [Terraform README](../../infra/terraform/README.md) warns.
 
 #### Model deployment: [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)
 
@@ -213,7 +213,7 @@ Design choices that keep serving correct:
 |---|---|---|
 | **Pull the latest model from the registry** | Reads the registry's champion pointer in Artifact Registry (`meridian-models`), downloads the model and checks its md5 against the record; a mismatch stops the run | [`champion.py`](../champion.py) |
 | **Deploy or update the model** | Builds the image (buildx, Actions layer cache), pushes it to `meridian-images`, deploys a new revision at 0% traffic, smoke-tests it, runs the canary, moves 100%, smoke-tests the service. If the champion already serves, the run ends green with nothing built | `deploy.yml`, [`smoke.py`](../smoke.py), [`canary.py`](../canary.py), [`traffic.py`](../traffic.py) |
-| **Monitor and log the deployment status** | Each step writes to the run's summary (image, revision, timings, canary error rate and p95, traffic split, rollback); a structured `deploy` log line goes to Cloud Logging; Slack gets the outcome; the product dashboard draws scores per hour by model version, so a canary shows as two lines | `deploy.yml`, [`notify.py`](../notify.py), [`infra/terraform/product.tf`](../../infra/terraform/product.tf) |
+| **Monitor and log the deployment status** | Each step writes to the run's summary (image, revision, timings, canary error rate and p95, traffic split, rollback); a structured `deploy` log line goes to Cloud Logging; Slack gets the outcome; the product dashboard draws scores per hour by model version as stacked bars, so a canary of a new model version shows both versions | `deploy.yml`, [`notify.py`](../notify.py), [`infra/terraform/product.tf`](../../infra/terraform/product.tf) |
 
 **Pipeline steps and their stop conditions** (smoke test = a quick check of a correct answer; p95 = 95% of calls are faster):
 
@@ -362,7 +362,7 @@ curl -s -X POST "$URL/score" -H 'Content-Type: application/json' \
 | Check | Result |
 |---|---|
 | Script static checks | `bash -n`, shellcheck, and a `--dry-run` with stubbed tools in [`tests/test_bootstrap.py`](../tests/test_bootstrap.py) |
-| Fresh project, by a teammate who did not build it (Dec 3) | The first `terraform apply` stopped after 24 min at the Airflow VM: the VM was created at 06:01 UTC and its own instance schedule (`window_stop` 06:00 UTC) stopped it 24 s later. A second apply went through in 4 min. Fix merged the same day: `bootstrap.sh` applies once more by itself, and DEPLOY.md's troubleshooting lists the cause (#229) |
+| Fresh project, by a teammate who did not build it (Dec 3) | The first `terraform apply` stopped at the Airflow VM: the VM was created at 06:01 UTC and its own instance schedule (`window_stop` 06:00 UTC) stopped it 24 s later. A second apply went through in 4 min. Fix merged the same day: `bootstrap.sh` applies once more by itself, and DEPLOY.md's troubleshooting lists the cause (#229) |
 | `/health` and `/score` on the fresh project | **To be attached:** the fresh project's `curl /health` output and the manual steps noted by the tester. The repository records the apply, not the final smoke test |
 
 ---
@@ -428,21 +428,21 @@ Meridian therefore monitors three layers:
 - The 5xx, p95, refresh-failure and drift alerts close within 30 minutes once their data stops (`auto_close`). So the next failure pages again.
 - SLOs (service targets) over 7 days: 99% of requests not 5xx, and 95% of requests within 2 s.
 - One product dashboard, "Meridian: the whole product":
-  - top row: drift; website and scoring uptime; refresh runs; scoring error budget; cost per 1,000 scores at list price;
-  - below: latency p50/p95 against 2 s; cold starts against 15 s; instances against the max; scores per hour by model version; refresh runs by outcome; drift checks by verdict; Airflow; every alert.
+  - top row: website up; scoring up; data fresh (good refresh runs in the last 26 h); drift (the highest PSI on a top feature); scoring error budget; cost per 1,000 scores at list price;
+  - below: latency p50/p95 against 2 s; cold starts against 15 s for scoring and the uptime check's 60 s timeout for the website; instances against the max; scores per hour by model version; refresh runs by outcome; drift checks by verdict; Airflow; every alert.
 
 ![The product dashboard's top row on Dec 3](figures/s6_dashboard_top.png)
 
 *Figure 1. The product dashboard on Dec 3: website and scoring up (100% of regions passing), 2 good refresh runs in the last 26 h, 95.8% of the scoring error budget left over 7 days, $0.032 per 1,000 scores at list price. The full first screen is in [`figures/s6_dashboard_full.png`](figures/s6_dashboard_full.png).*
 
 - The drift tile in Figure 1 is empty because the job was still running its Nov 28 image.
-- The team then ran the job manually on Dec 3 at 19:33 UTC, on an image with #219's `job.py`. Since then the tile reads 0.5 (`la`, PSI 0.491) and the chart draws a line per top feature.
+- The team then ran the job manually on Dec 3 at 19:33 UTC, on an image with #219's `job.py`. Since then the tile shows the latest run's highest PSI on a top feature, `la` each time: 0.491 on Dec 3, 0.5228 on Dec 4 and 0.5575 on Dec 5 in the job's log lines (the tile reads them to within 0.01). The chart draws a line per top feature.
 
 **Logging.**
 
 - Every scoring call, refresh step, deploy, drift check and retrain writes one structured JSON line to Cloud Logging (contract D5).
 - These lines never contain an email, a name or a person id. The privacy test reads them to check this (#159).
-- Six log-based metrics (five in `dashboard.tf`, one in `product.tf`) and the drift alert are built on these lines (#171).
+- Six log-based metrics (five in `dashboard.tf`, one in `product.tf`) and the drift alert are built on these lines (#160, #171, #211, #219).
 
 **Agent output quality.**
 
@@ -564,8 +564,8 @@ All notifications go to Slack `#meridian-alerts`.
 | **Deploy stopped** (smoke test failed) | `deploy.yml` → `notify.py` | Posted for real (Nov 28, Figure 2) |
 | **Canary failed, rolled back** / rollback failed | `deploy.yml` → `notify.py` | Posted for real (Nov 28, Figure 3) |
 | **Drift found: retrain due** | Cloud Monitoring log-based alert on the job's drift line (#160, #171) | Fired for real on the nightly refresh of block `2191749f1ff8d2ad` (Figure 5) |
-| **Retraining triggered**: not better, kept / refit passed gate / promoted | The refresh job (#174) | Built and tested; logged in T1–T3. The webhook has been attached since Nov 27. With the switch off, the job posts only on failure, so **no real post yet** |
-| Service down, 5xx, p95, job failed | Cloud Monitoring alert policies (#160) | Connected to the same channel |
+| **Retraining triggered**: not better, kept / refit passed gate / promoted | The refresh job (#174) | Built and tested; logged in T1–T3. The webhook has been attached since Nov 28. With the switch off, the job posts only on failure, so **no real post yet** |
+| Service down, 5xx, p95, job failed | Cloud Monitoring alert policies (#160; the website's uptime alert in #206) | Connected to the same channel |
 | Website deployed / website deploy stopped | `views.yml` → `notify.py --what site` (#198) | Posted on the website's deploys |
 | LLM fallback slice flagged | `monitor/fallback.py` (#177) | Posts only on an open flag |
 
@@ -634,9 +634,9 @@ The guidelines name `docker-compose.yaml` and `k8s.yaml`. Cloud Run is configure
 
 | File | Purpose |
 |---|---|
-| [`Model-Deployment/deploy.toml`](../deploy.toml) | Every name, size, threshold, schedule and budget (contract D4) |
+| [`Model-Deployment/deploy.toml`](../deploy.toml) | Every name, size, threshold, schedule and budget (contract D4), apart from the names of the log-based metrics, SLOs and dashboard, which are in the `.tf` files |
 | [`Model-Deployment/deploy_config.py`](../deploy_config.py) | Reads `deploy.toml` for Terraform, workflows and scripts |
-| [`infra/terraform/*.tf`](../../infra/terraform/), [`terraform.tfvars.example`](../../infra/terraform/terraform.tfvars.example) | The full GCP environment as code |
+| [`infra/terraform/*.tf`](../../infra/terraform/), [`terraform.tfvars.example`](../../infra/terraform/terraform.tfvars.example) | The full GCP environment as code, except the secrets' values and the Slack connection, which a person adds once (§3.2) |
 | [`serve/Dockerfile`](../serve/Dockerfile), [`refresh/Dockerfile`](../refresh/Dockerfile), [`views/Dockerfile`](../views/Dockerfile) | The three container images, each with its own `.dockerignore` |
 | [`serve/requirements.txt`](../serve/requirements.txt), [`refresh/requirements.txt`](../refresh/requirements.txt), [`requirements.txt`](../../requirements.txt) | Pinned Python dependencies |
 | [`Data-Pipeline/docker-compose.yaml`](../../Data-Pipeline/docker-compose.yaml) (run on the Airflow VM by [`airflow-startup.sh.tftpl`](../../infra/terraform/airflow-startup.sh.tftpl)) | Phase 1's Airflow stack |
@@ -645,7 +645,7 @@ The guidelines name `docker-compose.yaml` and `k8s.yaml`. Cloud Run is configure
 
 | File | Purpose |
 |---|---|
-| [`infra/terraform/monitoring.tf`](../../infra/terraform/monitoring.tf) | Uptime checks, alert policies, Slack channel |
+| [`infra/terraform/monitoring.tf`](../../infra/terraform/monitoring.tf) | Uptime checks, alert policies; looks up the Slack channel connected in the console |
 | [`infra/terraform/dashboard.tf`](../../infra/terraform/dashboard.tf) | Log-based metrics, the two SLOs, cost per 1,000 scores |
 | [`infra/terraform/product.tf`](../../infra/terraform/product.tf) | The product dashboard (and the refresh-duration metric) |
 | [`infra/terraform/budget.tf`](../../infra/terraform/budget.tf) | Budget and its alerts |
@@ -673,7 +673,7 @@ The guidelines name `docker-compose.yaml` and `k8s.yaml`. Cloud Run is configure
 | 7.1 Fresh environment | A fresh GCP project and a fresh Cloud Shell, with no prior installation; Terraform installed from the pinned instructions |
 | 7.2 Environment setup and dependencies | `bootstrap.sh` checks the tools, the sign-in and billing |
 | 7.2 Running the automated deployment | `bootstrap.sh <project-id>` end to end on the fresh project (sped up). Then, on the team project, `deploy.yml` started by hand (`workflow_dispatch`; the workflow is enabled for the recording and disabled after, §3.3). With `plant = slow`: the planted slow image passes both smoke tests (`/health` names the champion, `/score` matches the model pipeline), fails the canary (10% of traffic to the new revision) on p95 (95% of requests are faster than this) and rolls back; Slack posts "canary failed, rolled back". With `plant = none`: the champion's image passes the canary, moves to 100%, and Slack posts "deployed". The automatic `model.yml` → `deploy.yml` start is shown from T5's runs (Appendix B), because no refit beats the champion yet (§5.4) and a push to `Model-Pipeline` would end with nothing to deploy |
-| 7.2 Verifying the deployment | `curl /health` and `curl /score` on the new endpoint; *Check a push* on the website; the dashboard's budgets, cost and scores by model version |
+| 7.2 Verifying the deployment | `curl /health` and `curl /score` on the new endpoint; *Check a push* on the website; the dashboard's SLO budgets, cost and scores by model version |
 | Monitoring and retraining | The nightly refresh: the drift alert in Slack (Figure 5) and the job's "retrain due, switch off" line. The retrain → gate → "not better, kept" path is shown from T1's and T2's logs (Appendix B), since the retrain switch is off in git (§5.4) |
 | 7.3 Length and quality | 5–10 minutes, screen recording with narration |
 
@@ -712,7 +712,7 @@ Each criterion, the evidence, and where the report shows it.
 | Drift | a planted shift crosses the threshold, a clean sample doesn't | `test_drift.py`; `--simulate` gives PSI ≥ 3 on `la`, `nf`, `nd`, `ld` | **Met** | §5.2 |
 | Retrain | drift → retrain → "not better" keeps the old model; a better model gets deployed | "not better, kept": T2; refit to the gate: T1; no better model exists to deploy | **Half met** | Appendix B (T1, T2) |
 | Alerts | Slack hears: retrain triggered, new model deployed, deploy rolled back, drift found | 3 of the 4 posted for real (Figures 2–5); retrain triggered logged only | **3 of 4** | §5.5 |
-| Cost | under $10 for the phase; budget alerts at 50, 90, 100% of $25 | budget applied Nov 19; the phase's spend to be read from billing at submission | **Pending** (Appendix D) | Appendix D |
+| Cost | under $5 for the phase (raised to $10 on Nov 28 for the Airflow VM and the expo's warm instances); budget alerts at 50, 90, 100% of $25 | budget applied Nov 19, its end moved to Dec 31 by #240 (applied Dec 5); the phase's spend to be read from billing at submission | **Pending** (Appendix D) | Appendix D |
 | Refresh speed | new block to monitoring report ≤ 10 min | 7 m 57 s warm with new commits; 6 m 2 s on the first nightly | **Met** | Appendix C; RUN-LOG §15–16 |
 | Retrain speed | drift to a new champion in the registry ≤ 15 min | job to gate verdict 101 s (T1); `model.yml` to registry 2 m 26 s (T5) | **Met in two halves** | Appendix B (T1, T5) |
 | Deploy speed | build ≤ 3 min cached | 18–28 s cached on Actions (#182; [`reports/live_session/RUN-LOG.md`](../reports/live_session/RUN-LOG.md)) | **Met** | Appendix C |
@@ -731,7 +731,7 @@ Each criterion, the evidence, and where the report shows it.
 | **T3** a real failure | `until = "nope"` | 2 attempts | **PASS.** Exit 1, "refresh job failed at retrain", never "not better"; red |
 | **T5** `model.yml` → `deploy.yml` | `model.yml` started manually on `main` | `model.yml` 2 m 26 s; `deploy.yml` started 3 s later, green in 56 s | **PASS.** Champion unchanged, so "already serves, nothing to deploy" |
 
-- Cost: about 1,960 s of job time at 2 vCPU and 8 GiB, about $0.13 at list prices.
+- Cost: about 1,960 s of job time at 2 vCPU and 8 GiB: about $0.10 at Cloud Run jobs' list price in us-east1, $0.000018 per vCPU-second and $0.000002 per GiB-second (RUN-LOG §19).
 - Two findings, both fixed in #180 (Appendix F): a duplicate alert on a refused refit; a deterministic failure retried and alerted twice.
 
 ## Appendix C. Latency, cold start and speed
@@ -765,11 +765,11 @@ Each criterion, the evidence, and where the report shows it.
 ## Appendix D. Cost
 
 - Target: under $10 for the phase. It was raised from $5 on Nov 28 for the Airflow VM and the expo's warm instances.
-- Budget: $25 for Nov 17 – Dec 31 (extended past the expo in #240), alerts at 50, 90 and 100%, counted before credits. With credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
+- Budget: $25 for Nov 17 – Dec 31 (extended past the expo in #240, applied Dec 5), alerts at 50, 90 and 100%, counted before credits. The alerts are emailed to the billing account's admins and users; no team emails are set, and they don't go to Slack. With credits applied the bill shows $0 and no alert would fire (`deploy.toml [budget]`, #138).
 - Idle cost of the services: about $0. Cloud Run bills only while a request runs; the buckets keep no soft-deleted copies; alerts, uptime checks, dashboard, SLOs and log-based metrics are free at this volume ([`infra/terraform/README.md`](../../infra/terraform/README.md)).
-- The one idle cost is the Airflow VM: about $12 a month on its ~4 h daily window, about $5 for the rest of the phase (approved Nov 25).
-- Measured: integration tests about $0.13; a refresh run about 1 cent; $0.032 per 1,000 scores at list price on the dashboard (Dec 3).
-- Not yet read: the actual spend for Nov 17 – Dec 7 (before credits) and whether any budget alert fired. Both come from the billing page at submission.
+- The one idle cost is the Airflow VM: about $12 a month on its ~4 h daily window, about $5 for the rest of the phase (approved Nov 25, applied Nov 27).
+- Measured: integration tests about $0.10; a nightly refresh run about 2 cents (6–11 minutes at 2 vCPU and 8 GiB, Cloud Run jobs' list price; RUN-LOG §19); $0.032 per 1,000 scores at list price on the dashboard (Dec 3).
+- Not yet read: the actual spend for Nov 17 – Dec 7 (before credits) and whether any budget alert fired. Both come from the billing page at submission. It will not yet show the expo's warm instances (the evening of Dec 7 to 2 PM on Dec 8).
 
 ## Appendix E. Interface contracts (D1–D5)
 
@@ -781,8 +781,8 @@ Each criterion, the evidence, and where the report shows it.
 | **D1** endpoint | `/health`, `/score` request and response, error codes | serve tests; `smoke.py` on every deploy |
 | **D2** monitoring report | `run_id`, `at`, `n_new`, `drift`, `decay`, `retrain`, `why`, `simulated`, `thresholds` | `test_report.py` pins every field the job reads (#152) |
 | **D3** retrain → deploy | `repository_dispatch champion-updated` with `{version, md5, reason, report}` | `deploy.yml` refuses a payload that is not the registry pointer's champion (#173) |
-| **D4** names and config | `deploy.toml`: every name, threshold, schedule, budget | `test_deploy_config.py`; no `.tf` file or workflow hard-codes a name |
-| **D5** log lines | one JSON line per event (`score`, `refresh`, `deploy`, `drift`, `retrain`); never an email, name or person id | log-based metrics and the drift alert read them (#171); the privacy test reads them (#159) |
+| **D4** names and config | `deploy.toml`: every name, threshold, schedule, budget, apart from the names of the log-based metrics, SLOs and dashboard, which are in the `.tf` files | `test_deploy_config.py`; no `.tf` file or workflow hard-codes a name that `deploy.toml` holds |
+| **D5** log lines | one JSON line per event (`score`, `refresh`, `deploy`, `drift`, `retrain`); never an email, name or person id | log-based metrics and the drift alert read them (#160, #171, #211, #219); the privacy test reads them (#159) |
 
 - Phase 2's model contract carries into serving. The champion's version and md5 are checked three times: when `deploy.yml` stages it, when the image builds, and when the service starts.
 - The feature table's md5 must equal the champion's `features_md5`.
@@ -833,4 +833,4 @@ Each row: what broke, how it showed, the fix and what now stops it, and the reco
 
 ## Appendix H. Sources
 
-[PLAN](../PLAN.md) · [DEPLOY.md](../DEPLOY.md) · [EXPO.md](../EXPO.md) · [deploy.toml](../deploy.toml) · [Terraform README](../../infra/terraform/README.md) · [drift and decay results](../monitor/RESULTS.md) · [fallback report](../monitor/FALLBACK.md) · [refresh job run log](../refresh/RUN-LOG.md) · [live session run log](../reports/live_session/RUN-LOG.md) · [latency](../reports/serve_latency.json) · [no names](../reports/serve_no_names.json) · [deploy.yml](../../.github/workflows/deploy.yml) · [model.yml](../../.github/workflows/model.yml) · [views.yml](../../.github/workflows/views.yml) · [deployment contracts](../../docs/deployment/README.md) · [phase 2 report](../../Model-Pipeline/report/REPORT.md) · pull requests #136–#235
+[PLAN](../PLAN.md) · [DEPLOY.md](../DEPLOY.md) · [EXPO.md](../EXPO.md) · [deploy.toml](../deploy.toml) · [Terraform README](../../infra/terraform/README.md) · [drift and decay results](../monitor/RESULTS.md) · [fallback report](../monitor/FALLBACK.md) · [refresh job run log](../refresh/RUN-LOG.md) · [live session run log](../reports/live_session/RUN-LOG.md) · [latency](../reports/serve_latency.json) · [no names](../reports/serve_no_names.json) · [deploy.yml](../../.github/workflows/deploy.yml) · [model.yml](../../.github/workflows/model.yml) · [views.yml](../../.github/workflows/views.yml) · [deployment contracts](../../docs/deployment/README.md) · [phase 2 report](../../Model-Pipeline/report/REPORT.md) · pull requests #136–#240

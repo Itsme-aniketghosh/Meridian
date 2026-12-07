@@ -1,6 +1,6 @@
 # infra/terraform: Meridian on Google Cloud (S1)
 
-Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Every name and setting comes from `Model-Deployment/deploy.toml` (contract D4), read through `deploy_config.py`. Change a name there, never here: `Model-Deployment/tests/test_deploy_config.py` fails if a `.tf` file types one, or if phase 2's copies in `Model-Pipeline/model.toml` and `model.yml` disagree with it.
+Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Every name and setting comes from `Model-Deployment/deploy.toml` (contract D4), read through `deploy_config.py`, apart from the names of the log-based metrics, the SLOs and the dashboard, which `dashboard.tf` and `product.tf` set. Change a name there, never here: `Model-Deployment/tests/test_deploy_config.py` fails if a `.tf` file types one, or if phase 2's copies in `Model-Pipeline/model.toml` and `model.yml` disagree with it.
 
 ## What it makes
 
@@ -9,13 +9,13 @@ Everything phase 3 runs on GCP, as code (`Model-Deployment/PLAN.md` §2–3). Ev
 | Cloud Run service, public, 0–2 instances, 1 CPU, 1 GiB | `services.risk`: `meridian-risk` | S2's endpoint (D1), deployed by S3 |
 | Cloud Run job, plus a daily Cloud Scheduler trigger at 03:00 UTC, on since Nov 27 | `jobs.refresh`: `meridian-refresh`, `meridian-refresh-daily` | S4 |
 | Three private buckets with uniform access and no soft delete | `buckets`: `<project>-meridian-block`, `-monitor` (D2 reports), `-cache` | S4, S5 |
-| Artifact Registry | `registry.models`: `meridian-models` (phase 2's, adopted, and never deleted by `destroy`); `registry.images`: `meridian-images`, Docker, which keeps the newest 3 of each image | the registry; S3 |
-| Service accounts | `service_accounts`: `meridian-ci` (phase 2's), `-deploy`, `-risk`, `-refresh`, `-scheduler` | below |
+| Artifact Registry | `registry.models`: `meridian-models` (phase 2's, adopted, and never deleted by `destroy`); `registry.images`: `meridian-images`, Docker, which keeps the newest 10 of each image | the registry; S3 |
+| Service accounts | `service_accounts`: `meridian-ci` (phase 2's), `-deploy`, `-risk`, `-views`, `-refresh`, `-scheduler`, `-airflow` | below |
 | Workload Identity: GitHub Actions on this repository's main branch only | `workload_identity`: pool `github`, provider `meridian` (phase 2's, adopted) | `model.yml`, `deploy.yml` |
 | Secret Manager: the names only, stored in us-east1 | `secrets`: `MERIDIAN_SLACK_WEBHOOK`, `MERIDIAN_GITHUB_DISPATCH` | S7, D3 |
 | Budget: $25 for Nov 17 – Dec 31, alerts at 50, 90 and 100%, counted before credits | `budget` | C7 |
 | Uptime checks on the endpoint's `/health` and the website's `/api/home` from 3 US regions every 5 minutes, and 6 alerts ([Alerts](#alerts-s6)) | `service_alerts` | S6 |
-| A dashboard whose top row is the SLO and cost panel, the endpoint's 2 SLOs, and 6 log-based metrics from the D5 lines ([Dashboard](#the-dashboard)) | `slo`, `cost` | S6 |
+| A dashboard for the whole product (top row: website and scoring up, data fresh, drift, the error budget, cost per 1,000 scores), the endpoint's 2 SLOs, and 6 log-based metrics from the D5 lines ([Dashboard](#the-dashboard)) | `slo`, `cost` | S6 |
 | A guard: on the team's project, nothing is deleted or replaced by accident ([Tear it down](#tear-it-down-after-grading)) | | Aniket's review |
 | Access for the people who deploy and run the refresh job by hand: that job, not the project ([Add or remove a person](#add-or-remove-a-person)) | `refresh_developers` in `terraform.tfvars`, so no email is in git | S4 |
 
@@ -352,8 +352,8 @@ Not yet: pushes don't trigger it (`trigger-update.yml` would need Airflow's API 
 - **The website** is billed only while a request runs (`cpu_idle`) and scales to zero, like the endpoint: cents.
 - **The expo's warm instances** ([Warm instances](#warm-instances-the-expo)): one of each service for ~20 hours, at most ~$4 together even at the full rate in `[cost]` (1 vCPU each, 1 + 2 GiB); an idle instance bills less.
 - **The bar** is under $10 for the phase (PLAN §6; it was $5 until Nov 28).
-- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: about $12 a month, about $6 by Dec 8. Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
-- **The nightly job** (the schedule has been on since Nov 27): a warm run takes ~5 minutes, a cent or two at list price.
+- **The Airflow VM is the one thing billed while idle.** Running ~4.25 h a day: compute ~$8.50 a month (e2-standard-2 at ~$0.067/h), plus its disks ~$3 (20 + 50 GB standard), snapshots ~$1 and NAT under $1: about $12 a month, about $5 by Dec 8 (it was made Nov 27). Stopped, only the disks and snapshots bill. It was added after the $5 bar was set (Aniket signed off Nov 25), and the team accepted its cost on Nov 26, so about $10 for the phase.
+- **The nightly job** (the schedule has been on since Nov 27): the team's nightly runs took 6–11 minutes, about 2 cents each at Cloud Run jobs' list price ([RUN-LOG §19](../../Model-Deployment/refresh/RUN-LOG.md)).
 - **The alerts and the uptime check** cost nothing ([Alerts](#alerts-s6)), and neither do the dashboard, the SLOs and the log-based metrics ([Dashboard](#the-dashboard)).
 - **The budget** covers Nov 17 – Dec 31, not a calendar month.
   - When: at $12.50, $22.50 and $25 of use.
