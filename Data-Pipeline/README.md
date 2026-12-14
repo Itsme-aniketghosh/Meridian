@@ -15,6 +15,17 @@ Heavy steps check RAM, disk, network and Docker first, and skip with a reason if
 
 ## What runs
 
+Three sources in, one block out. Everything runs inside Airflow on a Compute Engine VM, and the block lands in a private Cloud Storage bucket for the website, the AI agents and the model to read ([the whole system](../README.md#how-its-built)).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/media/architecture/data-pipeline-dark.png" />
+    <img src="../docs/media/architecture/data-pipeline-light.png" alt="The data pipeline. Inputs: 22 GitHub repositories, Apache Spark Jira tickets and GitLab tickets. Inside Airflow on a Compute Engine VM: collect, then history and scan, then owners and resolve, then join, graph, validate and publish, ending in one SQLite block in a private Cloud Storage bucket. The Sunday rebuild adds bias with Fairlearn, the Great Expectations audit, and a byte-for-byte compare." width="100%" />
+  </picture>
+</p>
+
+The two DAGs, task by task as Airflow names them:
+
 ```
 meridian_update (click, daily)
 anything_new ── collect ──┬── history ───────── owners ──┐

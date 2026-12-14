@@ -9,7 +9,7 @@
 
 Meridian joins code, git and Jira to show every call site of a dying internal API, who owns it, how risky it is, the hidden cross-team chains between tickets, and why the work stalled.
 
-[Live website](https://meridian-views-541739670966.us-east1.run.app) · [Launch video](docs/media/meridian-launch-northwind.mp4) · [Website code](Data-Pipeline/site/) · [Deploy](Model-Deployment/DEPLOY.md) · [ML Expo demo](Model-Deployment/EXPO.md) · [Tests](TESTING.md)
+[Live website](https://meridian-views-541739670966.us-east1.run.app) · [Launch video](docs/media/meridian-launch-northwind.mp4) · [How it's built](#how-its-built) · [Website code](Data-Pipeline/site/) · [Deploy](Model-Deployment/DEPLOY.md) · [Deployment video](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view) · [ML Expo demo](Model-Deployment/EXPO.md) · [Tests](TESTING.md)
 
 <br />
 
@@ -43,6 +43,7 @@ Meridian joins code, git and Jira to show every call site of a dying internal AP
 
 **Phase 3.**
 - [DEPLOY.md](Model-Deployment/DEPLOY.md): stand it up on your own Google Cloud project with one script.
+- [The deployment video](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view): that script end to end on a new Google Cloud project, recorded Dec 6, then the monitoring and retraining on the team's project.
 - [EXPO.md](Model-Deployment/EXPO.md): the ML Expo demo (Dec 8).
 - The website is [Data-Pipeline/site/](Data-Pipeline/site/) (React and Vite), served by `meridian-views` on Cloud Run.
 
@@ -71,6 +72,83 @@ The website is read-only: it reads the code, the git history and the tickets, an
 | **My team** | Opened from a migration | Your team's checklist for one API: the files, a one-line swap for each, a ticket ready to paste | **Untick files** you're not doing now: the ticket draft and the swaps follow. Copy the swaps and the draft |
 | **Raise a ticket** | Tech lead, Migration lead | The tickets your tracker is missing, one per team, written from the code; and existing tickets to fix | **Copy ticket** as **Jira, Slack or plain text**, or **Edit** it first. Meridian never files or sends anything |
 | **Check a push** | Senior engineer, Intern | How carefully to review a change before merging: High, Medium or Low, from the live model, which learned from Spark's history only (for other code the page says the score is a rough guide) | **Paste your change** (a diff or `git diff --numstat`), check a **past Spark commit**, or **make one up** (pick Spark files, a size for each and a message). It never blocks a merge |
+
+## How it's built
+
+Every page above reads one file: the **block**, a SQLite file with one `run_id` that the data pipeline publishes each night. Everything else exists to build that block, explain it, score changes against it, or watch it. Three pictures, from the whole system down to the AI agents. Blue is the model's path; ↻ marks a loop that makes Meridian better as it runs.
+
+### Figure 1b · The whole system
+
+One lane per layer, and every box names what it runs on. The numbered arrows follow the data, from a lead's request at the top left to the people at the bottom.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture/system-dark.png" />
+    <img src="docs/media/architecture/system-light.png" alt="The whole system in five lanes. GitHub: the repository, retire.yml, CI, the model, deploy and views workflows, Terraform. Data and AI: the data pipeline, the block, the AI agents, the model pipeline, Artifact Registry. Live on Cloud Run: meridian-views, Vertex AI with Gemini, meridian-risk. Every night and watching: Cloud Scheduler, the meridian-refresh job, the cache and monitor buckets, Logging and Monitoring. People: everyone in a browser, and the team on Slack." width="100%" />
+  </picture>
+</p>
+
+<details>
+<summary><b>What each numbered arrow means</b></summary>
+
+1. A lead's **Retire an API** opens a GitHub issue; `retire.yml` answers with a config PR, and a teammate merges it.
+2. The merged config says what to track; the data pipeline reads the code, git history and tickets.
+3. Each run publishes one block: a SQLite file with one `run_id`.
+4. The AI agents read each stalled team's facts from the block.
+5. The orchestrator and writer call Gemini on Vertex AI; answers are cached and committed, so the site makes 0 LLM calls.
+6. `meridian-views` loads the block at start and serves every page from it.
+7. The model pipeline trains on the block's Spark commits.
+8. A model that beats the champion and passes the gate is registered.
+9. `deploy.yml` ships the champion to `meridian-risk`: 10% canary, then 100%, or rollback.
+10. Check a push: the website calls `POST /score`.
+11. Cloud Scheduler starts the refresh job at 03:00 UTC.
+12. The job pulls new Spark commits and Jira tickets and writes a new block.
+13. It saves `history.pkl` and the drift report.
+14. If drift says retrain, it refits; a model that isn't better is refused.
+15. Every call and event writes one JSON log line.
+16. Alerts reach the team in Slack.
+17. Everyone uses the same read-only site, by role.
+18. `model.yml` trains and gates on every change to the model code.
+
+</details>
+
+### Figure 1a · The data pipeline
+
+The first box of the data lane, opened up. Two Airflow DAGs run the same Python steps: `meridian_update` every night, and `meridian_rebuild` on Sundays from scratch, which must match it byte for byte. A run that fails validation never reaches the site, which keeps the last good block. Each step, its command and its tests: [Data-Pipeline/](Data-Pipeline/README.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture/data-pipeline-dark.png" />
+    <img src="docs/media/architecture/data-pipeline-light.png" alt="The data pipeline. Inputs: 22 GitHub repositories, Apache Spark Jira tickets and GitLab tickets. Inside Airflow on a Compute Engine VM: collect, then history and scan, then owners and resolve, then join, graph, validate and publish, ending in one SQLite block in a private Cloud Storage bucket. The Sunday rebuild adds bias with Fairlearn, the Great Expectations audit, and a byte-for-byte compare." width="100%" />
+  </picture>
+</p>
+
+### Figure 2 · The AI agents, and what happens when one fails
+
+LLMs write the explanations on the site; code decides everything else. One stalled team goes top to bottom: the auditor's rules rank why it's stuck, Gemini plans and writes, and the fact gate rejects any sentence with a number, file or team that isn't in the data. Each red line is a failure and the blue box that takes over, so every stalled team gets an answer and no page waits on an LLM. The exact rules: [docs/04-architecture.md](docs/04-architecture.md) §6–7.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture/agents-dark.png" />
+    <img src="docs/media/architecture/agents-light.png" alt="The multi-agent architecture. Auditor (rules) gives ranked reasons; the orchestrator gives a plan; the context builder gives the key files and facts; the writer gives draft text; the fact gate passes text whose every fact is in the data; it goes on the site. On failure: a bad plan goes to the rules plan; a failed context tool goes to the graph walkers; a rejected text goes to the next model up; rejected at the top, a template with the same facts ships. With the LLM off, every step uses rules or templates." width="100%" />
+  </picture>
+</p>
+
+### Why it's built this way
+
+| We chose | Instead of | Because |
+|---|---|---|
+| Airflow on a VM that's on 01:45–06:00 UTC only | Cloud Composer | About $12 a month instead of $300–400. We run and patch the VM ourselves |
+| Cloud Run for the website and the model | GKE or a Vertex AI endpoint | Scales to zero, so idle costs $0. The price is a cold start |
+| One SQLite block per run | A database server | The same inputs give the same bytes, every number traces back to a row, and the site can't write |
+| tree-sitter plus Jedi | Text search or tree-sitter alone | Jedi tells one `url` from another: 265 of 265 Django lines found, 0 false hits |
+| A random forest | Logistic regression, LightGBM | It beat today's rule on 2024 (PR-AUC 0.268 vs 0.214). It learned from Spark only, so elsewhere its score is a rough guide |
+| Rules first, an LLM only where it writes | An LLM deciding facts | Code checks every fact, a template ships if a text fails, and cached answers mean the site makes 0 LLM calls |
+| Gemini 3.8 Flash writes, 3.1 Pro only plans | One model for everything | Flash was picked from 4 models on 204 real tasks: cheaper per text, with the bigger model as a fallback |
+| A read-only website whose actions are links | Buttons that write | Retire an API opens a GitHub issue and Run now opens the job in Google Cloud, so GitHub and Google check who may act |
+| Everything in Terraform, with Workload Identity | Console clicks, service-account keys | One script stands it up on a new project; the university blocks keys anyway |
+
+**See it deployed.** [DEPLOY.md](Model-Deployment/DEPLOY.md) stands all of this up on your own Google Cloud project with one script. The [deployment video](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view) runs that script on a new project, checks the endpoint and the website, then walks through the monitoring, the drift alert and retraining on the team's project. How we tested each box above: [TESTING.md](TESTING.md) and the [phase 3 report](Model-Deployment/report/REPORT.md).
 
 
 ## Run the website locally

@@ -2,6 +2,8 @@
 
 How to stand up Meridian's phase-3 system on your own Google Cloud project, from a fresh machine, with one script. You type two things: your Google login and the project id. The plan behind it is [PLAN.md](PLAN.md) (§2–3 for the design, §6 for the pass bar this meets).
 
+To see it first, the [deployment video](https://drive.google.com/file/d/1AXIzvESzLH6YW0i2SsXpzvMhq31x1O-w/view) runs every step below on a new project (recorded Dec 6, 2026). What it builds, as one picture: [the whole system](../README.md#figure-1b--the-whole-system).
+
 ## What you get
 
 | Piece | What it is | Made by |

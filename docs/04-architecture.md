@@ -92,6 +92,15 @@ wrong owner only.
 
 ## 6. LLM
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="media/architecture/agents-dark.png" />
+    <img src="media/architecture/agents-light.png" alt="The multi-agent architecture. Auditor (rules) gives ranked reasons; the orchestrator gives a plan; the context builder gives the key files and facts; the writer gives draft text; the fact gate passes text whose every fact is in the data. On failure: a bad plan goes to the rules plan; a failed context tool goes to the graph walkers; a rejected text goes to the next model up; rejected at the top, a template with the same facts ships." width="100%" />
+  </picture>
+</p>
+
+One stalled team, top to bottom: black is what goes in and out of each step, red is a failure, blue is the fallback that takes over. The rules for each box follow.
+
 - Agents write prose from a fact set, and code the codemod can't. Decide no facts
 - Pinned models and prompts, JSON schema, cache key hash(model, prompt, facts)
 - Diffs: codemod from the owner's prior migrations first. LLM only if ≥ 2 same-shape
